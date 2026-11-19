@@ -1,0 +1,23 @@
+-- 03_ajustar_secuencias.sql: ejecutar DESPUÉS de 02_datos.sql. Las filas se cargaron con id explícito; esto deja la identidad lista
+-- para que los próximos registros no choquen con los migrados.
+SELECT setval(pg_get_serial_sequence('"SphaerAI_turnos_zona"', 'id'), COALESCE((SELECT MAX(id) FROM "SphaerAI_turnos_zona"), 0) + 1, false);
+SELECT setval(pg_get_serial_sequence('"SphaerAI_turnos_seccion"', 'id'), COALESCE((SELECT MAX(id) FROM "SphaerAI_turnos_seccion"), 0) + 1, false);
+SELECT setval(pg_get_serial_sequence('"SphaerAI_turnos_turno"', 'id'), COALESCE((SELECT MAX(id) FROM "SphaerAI_turnos_turno"), 0) + 1, false);
+SELECT setval(pg_get_serial_sequence('"SphaerAI_turnos_ciudad_evento"', 'id'), COALESCE((SELECT MAX(id) FROM "SphaerAI_turnos_ciudad_evento"), 0) + 1, false);
+SELECT setval(pg_get_serial_sequence('"SphaerAI_turnos_parametro"', 'id'), COALESCE((SELECT MAX(id) FROM "SphaerAI_turnos_parametro"), 0) + 1, false);
+SELECT setval(pg_get_serial_sequence('"SphaerAI_turnos_str"', 'id'), COALESCE((SELECT MAX(id) FROM "SphaerAI_turnos_str"), 0) + 1, false);
+SELECT setval(pg_get_serial_sequence('"SphaerAI_turnos_str_detalle"', 'id'), COALESCE((SELECT MAX(id) FROM "SphaerAI_turnos_str_detalle"), 0) + 1, false);
+SELECT setval(pg_get_serial_sequence('"SphaerAI_turnos_asignacion"', 'id'), COALESCE((SELECT MAX(id) FROM "SphaerAI_turnos_asignacion"), 0) + 1, false);
+SELECT setval(pg_get_serial_sequence('"SphaerAI_turnos_informes_diarios"', 'id'), COALESCE((SELECT MAX(id) FROM "SphaerAI_turnos_informes_diarios"), 0) + 1, false);
+SELECT setval(pg_get_serial_sequence('"SphaerAI_turnos_eventos"', 'id'), COALESCE((SELECT MAX(id) FROM "SphaerAI_turnos_eventos"), 0) + 1, false);
+SELECT setval(pg_get_serial_sequence('"SphaerAI_turnos_transferencias"', 'id'), COALESCE((SELECT MAX(id) FROM "SphaerAI_turnos_transferencias"), 0) + 1, false);
+SELECT setval(pg_get_serial_sequence('"SphaerAI_turnos_rtu_perturbadas"', 'id'), COALESCE((SELECT MAX(id) FROM "SphaerAI_turnos_rtu_perturbadas"), 0) + 1, false);
+SELECT setval(pg_get_serial_sequence('"SphaerAI_turnos_sobrecargas"', 'id'), COALESCE((SELECT MAX(id) FROM "SphaerAI_turnos_sobrecargas"), 0) + 1, false);
+SELECT setval(pg_get_serial_sequence('"SphaerAI_turnos_actuaciones"', 'id'), COALESCE((SELECT MAX(id) FROM "SphaerAI_turnos_actuaciones"), 0) + 1, false);
+SELECT setval(pg_get_serial_sequence('"SphaerAI_turnos_alarmas_activas"', 'id'), COALESCE((SELECT MAX(id) FROM "SphaerAI_turnos_alarmas_activas"), 0) + 1, false);
+SELECT setval(pg_get_serial_sequence('"SphaerAI_turnos_fallos_sistemas"', 'id'), COALESCE((SELECT MAX(id) FROM "SphaerAI_turnos_fallos_sistemas"), 0) + 1, false);
+SELECT setval(pg_get_serial_sequence('"SphaerAI_turnos_personal_scd"', 'id'), COALESCE((SELECT MAX(id) FROM "SphaerAI_turnos_personal_scd"), 0) + 1, false);
+SELECT setval(pg_get_serial_sequence('"SphaerAI_turnos_hechos_relevantes"', 'id'), COALESCE((SELECT MAX(id) FROM "SphaerAI_turnos_hechos_relevantes"), 0) + 1, false);
+SELECT setval(pg_get_serial_sequence('"SphaerAI_turnos_coordinacion_oms"', 'id'), COALESCE((SELECT MAX(id) FROM "SphaerAI_turnos_coordinacion_oms"), 0) + 1, false);
+SELECT setval(pg_get_serial_sequence('"SphaerAI_turnos_consignaciones_ejecutar"', 'id'), COALESCE((SELECT MAX(id) FROM "SphaerAI_turnos_consignaciones_ejecutar"), 0) + 1, false);
+SELECT setval(pg_get_serial_sequence('"SphaerAI_turnos_consignaciones_ejecutadas"', 'id'), COALESCE((SELECT MAX(id) FROM "SphaerAI_turnos_consignaciones_ejecutadas"), 0) + 1, false);

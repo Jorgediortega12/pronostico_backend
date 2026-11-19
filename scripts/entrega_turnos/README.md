@@ -1,0 +1,55 @@
+# Entrega de turnos: paquete SQL por empresa
+
+Esquema y migración de datos del sistema original de Entrega de Turnos (Caribe Mar / Afinia) hacia SphaerAI.
+Sigue la misma estructura que `scripts/gmr_afinia/`.
+
+## Orden de ejecución (en la base de la empresa, con `psql`)
+
+| Paso | Archivo | Qué hace |
+|---|---|---|
+| 1 | `01_crear_tablas.sql` | Crea las 26 tablas `SphaerAI_turnos_*` (idempotente) |
+| 2 | `00_precheck.sql` | Debe mostrar 0 filas y todo `OK`. Si no, no cargues |
+| 3 | `02_datos.sql` | Carga los datos en **una sola transacción** (si algo falla, no queda nada) |
+| 4 | `03_ajustar_secuencias.sql` | Deja los contadores listos para los registros nuevos |
+| 5 | `04_verificar.sql` | Compara contra el respaldo original; todo debe decir `OK` |
+| 6 | `06_menu.sql` | Da de alta «Entrega de turnos» en el menú y da acceso a los 4 perfiles con rol de turnos (idempotente) |
+| – | `05_deshacer.sql` | Borra solo lo que cargó el paso 3 (no toca el menú) |
+
+## Pruebas
+
+- Reglas de permisos, turno vigente y alcance (sin base de datos): `npm run test:turnos`.
+- Servicio y middleware contra una base con el paquete cargado: `node scripts/entrega_turnos/probar_modulo.mjs`
+  con `TURNOS_PGHOST`, `TURNOS_PGPORT`, `TURNOS_PGUSER`, `TURNOS_PGPASSWORD`, `TURNOS_PGDATABASE` (y opcionalmente `TURNOS_PGDATABASE_SIN_PAQUETE` para probar el 404).
+
+## Permisos por rol
+
+Definidos en `src/utils/turnosPermisos.js`, leídos del código del original: todos los roles registran, revisan y transfieren; solo el rol 1 anula, rehabilita y administra;
+informe diario, su histórico y gráficos son de los roles 1 y 2; las consultas, de todos. `GET .../dashboard/turnos/contexto` entrega al frontend el rol, los permisos, el alcance por zona/sección, los turnos y el turno vigente.
+
+`02_datos.sql` **no está en git** (trae nombres, correos y hashes de contraseña). Se regenera:
+
+```powershell
+$env:LEGACY_PGHOST="localhost"; $env:LEGACY_PGPORT="5432"; $env:LEGACY_PGUSER="..."; $env:LEGACY_PGPASSWORD="..."; $env:LEGACY_PGDATABASE="turnos_local"
+node scripts/entrega_turnos/generar_paquete.js
+```
+
+El generador solo lee la base restaurada del respaldo (`turnos.backup`) y reescribe los seis archivos.
+
+## Decisiones de migración
+
+- **Solo los 12 módulos activos** del menú original. Novedades, Esquemas suplementarios, Transferencias de carga y ET Transferencias están desactivados allí y no se migran (sus datos siguen en el respaldo).
+- **Usuarios y roles = lo que ya tiene SphaerAI.** Las personas van a `usu_usuario` con el **mismo hash MD5** (SphaerAI también valida con MD5, así que entran con su contraseña de siempre). `identificacion` = `TURNOS-<id original>`.
+  **Los 4 roles del original son 4 perfiles de SphaerAI** (`usu_usuarioperfil`): «Entrega de turnos - Responsable COR / Jefe de turno COR / Operador MT / Operador Descargo». El rol de una persona es su perfil; se cambia con la pantalla de Gestión de usuarios que ya existe.
+  `SphaerAI_turnos_perfil_rol` solo dice qué perfil equivale a qué rol (1 a 4), para que renombrar un perfil no rompa el acceso. `SphaerAI_turnos_usuario` guarda únicamente lo que `usu_usuario` no tiene: firma del informe, extensión, dirección, departamento y ciudad.
+  El estado (`On`/`Off`) también es el de SphaerAI: los 3 usuarios inactivos del original quedan `Off` y sin acceso al módulo.
+  Si ya existe un usuario de SphaerAI con el mismo nombre de ingreso, se reutiliza sin tocar su contraseña **ni su perfil** (no tendrá acceso a turnos hasta que se le asigne un perfil de turnos); `04_verificar.sql` lo cuenta.
+  **Una persona tiene un solo perfil en SphaerAI, así que un solo rol de turnos.** Para dar acceso a otro perfil (por ejemplo, Administrador como Responsable COR): `INSERT INTO "SphaerAI_turnos_perfil_rol" (codperfil, rol_id) VALUES (1, 1);` y volver a ejecutar `06_menu.sql`.
+- **Zona / sección 0 = «sin asignar»** en el original; aquí es `NULL` (permite claves foráneas). La regla de visibilidad pasa a `zona_id IS NULL OR zona_id = :zona`.
+- **Cesar:** el informe diario original fija `ciudad_evento = 4` para Cesar, pero el catálogo lo tiene como `9`. Las 3 filas guardadas con 4 pasan a 9.
+- **No se migran** las credenciales SMTP de la tabla de parámetros (`UserSMTP`, `Password`).
+- **Histórico de informes:** se migra la referencia (`ruta`); los archivos `.xls` hay que copiarlos aparte.
+- **Entregas pasadas:** el original solo guardaba la última entrega en cada registro, así que no hay historial que reconstruir; las tablas `entrega`/`entrega_detalle` arrancan vacías.
+
+## Tablas nuevas respecto al original
+
+`entrega`, `entrega_detalle` (historial de entregas, ET-###), `auditoria` (Auditoría COR) y las columnas `prioridad_tarea` y `entrega_id` en los 12 módulos.

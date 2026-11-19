@@ -1,0 +1,95 @@
+// Pruebas de las reglas puras del módulo "Entrega de turnos". Ejecutar: npm run test:turnos
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { ROL, PERMISOS, tienePermiso, permisosDeRol, turnoVigente, construirAlcance, permiteAlcance } from "./turnosPermisos.js";
+
+const TURNOS = [
+  { id: 1, nombre: "AMANECIDA", hora_inicio: "22:00:00", hora_fin: "06:00:00" },
+  { id: 2, nombre: "MAÑANA", hora_inicio: "06:00:00", hora_fin: "14:00:00" },
+  { id: 3, nombre: "TARDE", hora_inicio: "14:00:00", hora_fin: "22:00:00" },
+];
+// Colombia es UTC-5 todo el año (sin horario de verano): 14:00 en Bogotá = 19:00 UTC.
+const bogota = (hhmm) => new Date(`2026-11-19T${hhmm}:00-05:00`);
+
+test("todos los roles registran, revisan y transfieren", () => {
+  for (const rol of [1, 2, 3, 4]) {
+    for (const p of ["registros.ver", "registros.crear", "registros.editar", "registros.finalizar", "tareas.revisar", "turno.transferir", "consultas.ver"]) {
+      assert.equal(tienePermiso(rol, p), true, `rol ${rol} debería tener ${p}`);
+    }
+  }
+});
+
+test("solo el rol 1 anula, rehabilita y administra", () => {
+  for (const p of ["registros.anular", "registros.habilitar", "admin.ver", "admin.editar"]) {
+    assert.equal(tienePermiso(ROL.RESPONSABLE_COR, p), true);
+    for (const rol of [2, 3, 4]) assert.equal(tienePermiso(rol, p), false, `rol ${rol} no debería tener ${p}`);
+  }
+});
+
+test("informe diario, histórico y gráficos: roles 1 y 2; operadores solo consultas", () => {
+  for (const p of ["informe.generar", "informe.historico", "graficos.ver"]) {
+    assert.deepEqual([1, 2, 3, 4].filter((r) => tienePermiso(r, p)), [1, 2]);
+  }
+  assert.deepEqual(permisosDeRol(ROL.OPERADOR_MT).filter((p) => p.startsWith("informe") || p.startsWith("graficos") || p.startsWith("admin")), []);
+});
+
+test("un permiso desconocido o un rol desconocido no concede nada", () => {
+  assert.equal(tienePermiso(1, "no.existe"), false);
+  assert.equal(tienePermiso(99, "registros.ver"), false);
+  assert.equal(tienePermiso(null, "registros.ver"), false);
+});
+
+test("los permisos están definidos solo con roles válidos", () => {
+  for (const [p, roles] of Object.entries(PERMISOS)) assert.ok(roles.every((r) => [1, 2, 3, 4].includes(r)), p);
+});
+
+test("turno vigente según la hora de Colombia (inicio inclusivo, fin exclusivo)", () => {
+  const casos = [["05:59", "AMANECIDA"], ["06:00", "MAÑANA"], ["13:59", "MAÑANA"], ["14:00", "TARDE"], ["21:59", "TARDE"], ["22:00", "AMANECIDA"], ["00:00", "AMANECIDA"], ["03:30", "AMANECIDA"]];
+  for (const [hora, esperado] of casos) assert.equal(turnoVigente(TURNOS, bogota(hora))?.nombre, esperado, hora);
+});
+
+test("el turno vigente no depende de la zona horaria del servidor", () => {
+  // El mismo instante, expresado en UTC, debe dar el mismo turno.
+  assert.equal(turnoVigente(TURNOS, new Date("2026-11-19T19:00:00Z")).nombre, "TARDE");
+  assert.equal(turnoVigente(TURNOS, new Date("2026-11-20T03:30:00Z")).nombre, "AMANECIDA"); // 22:30 en Bogotá
+});
+
+test("sin turnos configurados no hay turno vigente", () => {
+  assert.equal(turnoVigente([], bogota("10:00")), null);
+});
+
+const ZONAS = [
+  { id: 2, nombre: "CARIBE MAR", secciones: [{ id: 3, nombre: "OCCIDENTE" }, { id: 4, nombre: "BOLIVAR" }] },
+  { id: 5, nombre: "OTRA", secciones: [{ id: 6, nombre: "X" }] },
+];
+
+test("sin asignaciones no hay restricción (como en el original)", () => {
+  const a = construirAlcance({ asignaciones: [], zonas: ZONAS });
+  assert.equal(a.restringido, false);
+  assert.equal(a.zonas.length, 2);
+  assert.equal(permiteAlcance(a, 2, 4), true);
+  assert.equal(permiteAlcance(a, null, null), true);
+  assert.equal(permiteAlcance(a, 0, 0), true);
+});
+
+test("una asignación a una sección limita a esa sección", () => {
+  const a = construirAlcance({ asignaciones: [{ zona_id: 2, seccion_id: 3 }], zonas: ZONAS });
+  assert.equal(a.restringido, true);
+  assert.deepEqual(a.zonas.map((z) => [z.id, z.secciones.map((s) => s.id)]), [[2, [3]]]);
+  assert.equal(permiteAlcance(a, 2, 3), true);
+  assert.equal(permiteAlcance(a, 2, 4), false);
+  assert.equal(permiteAlcance(a, 5, 6), false);
+  assert.equal(permiteAlcance(a, null, null), false); // "sin asignar" solo para quien no tiene restricción
+});
+
+test("una asignación con sección vacía abarca toda la zona", () => {
+  const a = construirAlcance({ asignaciones: [{ zona_id: 2, seccion_id: null }], zonas: ZONAS });
+  assert.equal(permiteAlcance(a, 2, 3), true);
+  assert.equal(permiteAlcance(a, 2, 4), true);
+  assert.equal(permiteAlcance(a, 5, 6), false);
+});
+
+test("una sección que no pertenece a la zona indicada se rechaza", () => {
+  const a = construirAlcance({ asignaciones: [], zonas: ZONAS });
+  assert.equal(permiteAlcance(a, 2, 6), false);
+});
