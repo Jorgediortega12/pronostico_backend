@@ -52,7 +52,7 @@ export const listar = (m, f) => {
   if (f.q) {
     const patron = p(`%${escaparLike(f.q)}%`);
     const partes = m.campos
-      .filter((c) => ["texto", "textoLargo", "entero"].includes(c.tipo))
+      .filter((c) => ["texto", "textoLargo", "entero", "numero", "seleccion"].includes(c.tipo))
       .map((c) => `r.${c.clave}::text ILIKE ${patron}`)
       .concat(catalogos(m).map((c) => `cat_${c.clave}.${CATALOGOS[c.catalogo].etiqueta} ILIKE ${patron}`));
     if (partes.length) donde.push(`(${partes.join(" OR ")})`);
@@ -102,6 +102,14 @@ export const anular = (m) => `UPDATE ${m.tabla} SET estado = -1 WHERE id = $1 AN
 
 /** Opciones de un catálogo para los selectores del formulario y de los filtros. */
 export const catalogo = (clave) => `SELECT id, ${CATALOGOS[clave].etiqueta} AS nombre FROM ${CATALOGOS[clave].tabla} ORDER BY id`;
+
+/** Secciones activas (zona incluida), para las selecciones "de secciones". */
+export const secciones = () => `SELECT id, nombre FROM "SphaerAI_turnos_seccion" WHERE estado = 1 ORDER BY id`;
+
+/** Parámetros activos del tipo $1 y de sus variantes con número ("Prioridad", "Prioridad1", "Prioridad2"…). */
+export const parametrosDeTipo = () => `
+  SELECT tipo, nombre, valor FROM "SphaerAI_turnos_parametro"
+   WHERE estado = 1 AND (tipo = $1 OR tipo ~ ('^' || $1 || '[0-9]+$')) ORDER BY id`;
 
 export const existeEnCatalogo = (catalogo) => `SELECT 1 FROM ${CATALOGOS[catalogo].tabla} WHERE id = $1`;
 

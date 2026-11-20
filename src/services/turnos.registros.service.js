@@ -25,6 +25,49 @@ const idONull = (v) => (v == null || v === "" || Number(v) === 0 ? null : Number
 const entre = (n, min, max, defecto) => (Number.isInteger(n) ? Math.min(Math.max(n, min), max) : defecto);
 const FECHA_DIA = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Como CapitalizeFirstLetter del original: "BOLIVAR" -> "Bolivar" (así se guarda la sección de origen de una transferencia). */
+const capitalizar = (t) => {
+  const s = String(t ?? "").trim();
+  return s.length <= 1 ? s.toUpperCase() : s[0].toUpperCase() + s.slice(1).toLowerCase();
+};
+
+/**
+ * Copia de la definición con las listas que dependen de la base de la empresa ya resueltas (secciones, parámetros).
+ * Los módulos sin esas listas se devuelven tal cual.
+ */
+const conOpciones = async (session, m) => {
+  if (!m.campos.some((c) => c.opcionesDe)) return m;
+  const gruposParametros = new Map();
+  const parametros = async (tipo) => {
+    if (!gruposParametros.has(tipo)) {
+      const filas = await registros.parametrosDeTipo(session, tipo);
+      const base = [];
+      const porValor = {};
+      for (const f of filas) {
+        const opcion = { valor: String(f.valor ?? "").trim(), etiqueta: String(f.nombre ?? "").trim() };
+        if (f.tipo === tipo) base.push(opcion);
+        else (porValor[f.tipo.slice(tipo.length)] ??= []).push(opcion);
+      }
+      gruposParametros.set(tipo, { base, porValor });
+    }
+    return gruposParametros.get(tipo);
+  };
+
+  const campos = [];
+  for (const c of m.campos) {
+    const de = c.opcionesDe;
+    if (!de) campos.push(c);
+    else if (de.fuente === "secciones") {
+      const filas = await registros.secciones(session);
+      campos.push({ ...c, opciones: filas.map((s) => ({ valor: capitalizar(s.nombre), etiqueta: capitalizar(s.nombre) })) });
+    } else if (de.fuente === "parametros") {
+      const g = await parametros(de.tipo);
+      campos.push(de.dependiente ? { ...c, opcionesPorValor: g.porValor } : { ...c, opciones: g.base });
+    } else campos.push(c);
+  }
+  return { ...m, campos };
+};
+
 const SIN_ACCESO_AL_REGISTRO = "No tienes acceso a ese registro.";
 const NO_PENDIENTE = "La tarea no existe o se encuentra finalizada.";
 
@@ -74,7 +117,8 @@ export default class TurnosRegistrosService {
    */
   modulos = async (session, usuarioCod) => {
     await turnos.exigirPermiso(session, usuarioCod, "registros.ver");
-    const definiciones = Object.values(MODULOS);
+    const definiciones = [];
+    for (const m of Object.values(MODULOS)) definiciones.push(await conOpciones(session, m));
     const usados = [...new Set(definiciones.flatMap((m) => m.campos.filter((c) => c.tipo === "catalogo").map((c) => c.catalogo)))];
     const catalogos = {};
     for (const clave of usados) catalogos[clave] = await registros.catalogo(session, clave);
@@ -82,7 +126,7 @@ export default class TurnosRegistrosService {
   };
 
   listar = async (session, usuarioCod, clave, consulta = {}) => {
-    const m = modulo(clave);
+    const m = await conOpciones(session, modulo(clave));
     const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.ver");
 
     const zonaId = idONull(consulta.zona_id);
@@ -95,6 +139,11 @@ export default class TurnosRegistrosService {
     for (const c of m.campos.filter((x) => x.filtro)) {
       const v = consulta[c.clave];
       if (v === undefined || v === "") continue;
+      if (c.tipo === "seleccion") {
+        if (!(c.opciones ?? []).some((o) => o.valor === String(v))) throw errorHttp(400, `${c.etiqueta} no es válido.`);
+        filtros[c.clave] = String(v);
+        continue;
+      }
       const n = Number(v);
       if (!Number.isInteger(n)) throw errorHttp(400, `${c.etiqueta} no es válido.`);
       filtros[c.clave] = n;
@@ -130,7 +179,7 @@ export default class TurnosRegistrosService {
    * Crear un registro ya resuelto (estado 2) exige además la fecha final, como el formulario original.
    */
   crear = async (session, usuarioCod, clave, body = {}, ahora = new Date()) => {
-    const m = modulo(clave);
+    const m = await conOpciones(session, modulo(clave));
     const ctx = await this.#base(session, usuarioCod, "registros.crear");
     const { usuario } = ctx;
     const { zonaId, seccionId, turno } = turnos.validarSeleccion(ctx, body);
@@ -178,7 +227,7 @@ export default class TurnosRegistrosService {
 
   /** Edición de un registro pendiente. body: { campos, informediario }. Los resueltos ya no se editan (como en el original). */
   actualizar = async (session, usuarioCod, clave, id, body = {}) => {
-    const m = modulo(clave);
+    const m = await conOpciones(session, modulo(clave));
     const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.editar");
     const idn = idValido(id);
     const actual = await this.#existente(session, m, idn, alcance);

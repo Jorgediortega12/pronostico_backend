@@ -78,7 +78,9 @@ export const validarCampos = (modulo, datos, modo = "crear") => {
         break;
       }
       case "seleccion": {
-        const permitidas = (c.opciones ?? []).map((o) => String(o.valor));
+        // Una selección dependiente (p. ej. tipo de alarma según la prioridad) solo admite las opciones del valor elegido arriba.
+        const lista = c.dependeDe ? c.opcionesPorValor?.[String(origen[c.dependeDe] ?? "")] ?? [] : c.opciones ?? [];
+        const permitidas = lista.map((o) => String(o.valor));
         if (!permitidas.includes(String(crudo))) errores[c.clave] = `${c.etiqueta} no es una opción válida.`;
         else valores[c.clave] = String(crudo);
         break;

@@ -114,7 +114,39 @@ test("cada campo de una definición tiene tipo conocido, y los de selección tra
     for (const c of m.campos) {
       assert.ok(tipos.has(c.tipo), `${m.clave}.${c.clave}`);
       assert.match(c.clave, /^[a-z][a-z0-9_]*$/, `nombre de columna seguro: ${c.clave}`);
-      if (c.tipo === "seleccion") assert.ok(Array.isArray(c.opciones) && c.opciones.length, `${m.clave}.${c.clave}`);
+      if (c.tipo === "seleccion") {
+        const fija = Array.isArray(c.opciones) && c.opciones.length > 0;
+        const dinamica = c.opcionesDe && ["secciones", "parametros"].includes(c.opcionesDe.fuente);
+        assert.ok(fija || dinamica, `${m.clave}.${c.clave}`);
+      }
+      if (c.dependeDe) assert.ok(m.campos.findIndex((x) => x.clave === c.dependeDe) >= 0 && m.campos.findIndex((x) => x.clave === c.dependeDe) < m.campos.indexOf(c), `${m.clave}.${c.clave} depende de un campo anterior`);
     }
   }
+});
+
+test("las fechas de inicio y fin de cada módulo son campos de fecha de su definición, y solo la final es de finalizar", () => {
+  assert.equal(Object.keys(MODULOS).length, 10);
+  for (const m of Object.values(MODULOS)) {
+    const ini = m.campos.find((c) => c.clave === m.fechaInicio);
+    const fin = m.campos.find((c) => c.clave === m.fechaFin);
+    assert.equal(ini?.tipo, "fechahora", `${m.clave} inicio`);
+    assert.equal(fin?.tipo, "fechahora", `${m.clave} fin`);
+    assert.ok(ini.requerido && !ini.soloFinalizar, `${m.clave} inicio obligatorio`);
+    assert.ok(fin.soloFinalizar && !fin.requerido, `${m.clave} fin solo al finalizar`);
+    assert.deepEqual(m.campos.filter((c) => c.soloFinalizar).map((c) => c.clave), [m.fechaFin], m.clave);
+  }
+});
+
+test("una selección dependiente solo admite las opciones del valor elegido en el campo del que depende", () => {
+  const m = {
+    campos: [
+      { clave: "prioridad", etiqueta: "Prioridad", tipo: "seleccion", opciones: [{ valor: "1" }, { valor: "2" }], requerido: true },
+      { clave: "tipo", etiqueta: "Tipo", tipo: "seleccion", dependeDe: "prioridad", opcionesPorValor: { 1: [{ valor: "1" }, { valor: "2" }], 2: [{ valor: "7" }] }, requerido: true },
+    ],
+  };
+  assert.deepEqual(validarCampos(m, { prioridad: 1, tipo: 2 }).valores, { prioridad: "1", tipo: "2" });
+  assert.deepEqual(validarCampos(m, { prioridad: 2, tipo: 7 }).valores, { prioridad: "2", tipo: "7" });
+  assert.match(validarCampos(m, { prioridad: 2, tipo: 1 }).errores.tipo, /opción válida/);
+  assert.match(validarCampos(m, { prioridad: 3, tipo: 1 }).errores.prioridad, /opción válida/);
+  assert.match(validarCampos(m, { tipo: 1 }).errores.tipo, /opción válida/);
 });

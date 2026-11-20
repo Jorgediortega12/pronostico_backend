@@ -6,6 +6,12 @@
 //   requerido: obligatorio al crear y editar. soloFinalizar: se pide al finalizar (no al crear ni al editar).
 //   lista: aparece en el listado. filtro: se puede filtrar el listado por este campo (catalogo/seleccion).
 //   sugerencias: el formulario ofrece los valores ya usados (los catálogos de Oracle se escriben a mano en la entrega 1).
+//   opciones: lista fija de una selección ({ valor, etiqueta }).
+//   opcionesDe: lista de una selección que sale de la base de la empresa al consultar:
+//     { fuente: "secciones" }                          las secciones activas (se guardan como en el original: "Bolivar")
+//     { fuente: "parametros", tipo: "Prioridad" }      parámetros activos de ese tipo (valor = valor, etiqueta = nombre)
+//     { fuente: "parametros", tipo: "Prioridad", dependiente: true }   las del tipo "Prioridad<n>", según el valor de `dependeDe`
+//   dependeDe: clave del campo del que depende esta selección (al cambiar aquel, este se limpia).
 
 export const CATALOGOS = Object.freeze({
   ciudad_evento: { tabla: '"SphaerAI_turnos_ciudad_evento"', etiqueta: "nombre" },
@@ -16,31 +22,176 @@ export const ESTADO = Object.freeze({ ANULADO: -1, PENDIENTE: 1, RESUELTA: 2 });
 
 const ESTADOS_BASE = Object.freeze({ 1: "PENDIENTE", 2: "RESUELTA" });
 
+// Campos que se repiten casi igual en todos los módulos.
+const REGION = { clave: "ciudad_evento_id", etiqueta: "Región", tipo: "catalogo", catalogo: "ciudad_evento", requerido: true, lista: true, filtro: true };
+const FECHA_INICIAL = { clave: "fechainicio", etiqueta: "Fecha inicial", tipo: "fechahora", requerido: true, lista: true };
+const FECHA_FINAL = { clave: "fechafin", etiqueta: "Fecha final", tipo: "fechahora", soloFinalizar: true, lista: true };
+const OBSERVACIONES = { clave: "observaciones", etiqueta: "Observaciones", tipo: "textoLargo", requerido: true, lista: true };
+const texto = (clave, etiqueta, max, extra = {}) => ({ clave, etiqueta, tipo: "texto", max, requerido: true, lista: true, ...extra });
+
+const modulo = (def) => ({ estados: ESTADOS_BASE, fechaInicio: "fechainicio", fechaFin: "fechafin", ...def });
+
 export const MODULOS = Object.freeze({
-  eventos: {
+  eventos: modulo({
     clave: "eventos",
     tabla: '"SphaerAI_turnos_eventos"',
     titulo: "Eventos",
     singular: "Evento",
-    estados: ESTADOS_BASE,
-    fechaInicio: "fechainicio", // para el orden, el filtro por fechas y validar fecha final >= inicial
-    fechaFin: "fechafin",
     campos: [
-      { clave: "ciudad_evento_id", etiqueta: "Región", tipo: "catalogo", catalogo: "ciudad_evento", requerido: true, lista: true, filtro: true },
+      REGION,
       { clave: "incidencia", etiqueta: "Incidencia", tipo: "entero", requerido: true, lista: true },
-      { clave: "subestacion", etiqueta: "Subestación", tipo: "texto", max: 50, requerido: true, lista: true, sugerencias: true },
-      { clave: "circuito", etiqueta: "Circuito/Línea", tipo: "texto", max: 50, requerido: true, lista: true, sugerencias: true },
-      { clave: "elemento", etiqueta: "Elemento", tipo: "texto", max: 50, requerido: true, lista: true },
-      { clave: "fechainicio", etiqueta: "Fecha inicial", tipo: "fechahora", requerido: true, lista: true },
-      { clave: "fechafin", etiqueta: "Fecha final", tipo: "fechahora", soloFinalizar: true, lista: true },
-      { clave: "observaciones", etiqueta: "Observaciones", tipo: "textoLargo", requerido: true, lista: true },
+      texto("subestacion", "Subestación", 50, { sugerencias: true }),
+      texto("circuito", "Circuito/Línea", 50, { sugerencias: true }),
+      texto("elemento", "Elemento", 50),
+      FECHA_INICIAL,
+      FECHA_FINAL,
+      OBSERVACIONES,
     ],
-  },
+  }),
+
+  // Transferencias de carga entre circuitos. El original las separa por sección ("Transferencias de Bolivar"): aquí es un filtro.
+  transferencias: modulo({
+    clave: "transferencias",
+    tabla: '"SphaerAI_turnos_transferencias"',
+    titulo: "Transferencias de zona",
+    singular: "Transferencia",
+    estados: { 1: "VIGENTE", 2: "FINALIZADA" },
+    fechaInicio: "fecha_inicio",
+    fechaFin: "fecha_final",
+    campos: [
+      { clave: "origenregistro", etiqueta: "Sección", tipo: "seleccion", opcionesDe: { fuente: "secciones" }, requerido: true, lista: true, filtro: true },
+      texto("circuitoa", "Cto transferido", 500, { sugerencias: true }),
+      { clave: "cargatransferidamva", etiqueta: "MW", tipo: "numero", requerido: true, lista: true },
+      { clave: "porcentage", etiqueta: "%", tipo: "entero", requerido: true, lista: true },
+      texto("circuitob", "Cto que recibe", 500, { sugerencias: true }),
+      { clave: "fecha_inicio", etiqueta: "Fecha inicio", tipo: "fechahora", requerido: true, lista: true },
+      { clave: "fecha_final", etiqueta: "Fecha fin", tipo: "fechahora", soloFinalizar: true, lista: true },
+      { clave: "motivo", etiqueta: "Observaciones", tipo: "textoLargo", requerido: true, lista: true },
+    ],
+  }),
+
+  rtu_perturbadas: modulo({
+    clave: "rtu_perturbadas",
+    tabla: '"SphaerAI_turnos_rtu_perturbadas"',
+    titulo: "RTU perturbadas",
+    singular: "RTU perturbada",
+    campos: [texto("subestacion", "Subestación", 50, { sugerencias: true }), texto("equipo", "Equipo", 100), FECHA_INICIAL, FECHA_FINAL, OBSERVACIONES],
+  }),
+
+  sobrecargas: modulo({
+    clave: "sobrecargas",
+    tabla: '"SphaerAI_turnos_sobrecargas"',
+    titulo: "Sobrecargas de transformadores y circuitos",
+    singular: "Sobrecarga",
+    campos: [
+      texto("subestacion", "Subestación", 50, { sugerencias: true }),
+      texto("elemento", "Elemento", 50),
+      FECHA_INICIAL,
+      FECHA_FINAL,
+      { clave: "limite_actual", etiqueta: "Límite valor actual", tipo: "entero", requerido: true, lista: true },
+      { clave: "limite_referencia", etiqueta: "Límite valor límite", tipo: "entero", requerido: true, lista: true },
+      REGION,
+      OBSERVACIONES,
+    ],
+  }),
+
+  actuaciones: modulo({
+    clave: "actuaciones",
+    tabla: '"SphaerAI_turnos_actuaciones"',
+    titulo: "Actuación de esquemas",
+    singular: "Actuación",
+    campos: [
+      texto("elemento", "Elemento", 50),
+      { clave: "carga", etiqueta: "Carga deslastrada", tipo: "entero", requerido: true, lista: true },
+      { clave: "mw", etiqueta: "MW", tipo: "entero", requerido: true, lista: true },
+      texto("etapa", "Etapa", 50),
+      FECHA_INICIAL,
+      FECHA_FINAL,
+      REGION,
+      OBSERVACIONES,
+    ],
+  }),
+
+  // La prioridad y el tipo de alarma salen de los parámetros de la empresa (Prioridad, Prioridad1, Prioridad2…).
+  alarmas_activas: modulo({
+    clave: "alarmas_activas",
+    tabla: '"SphaerAI_turnos_alarmas_activas"',
+    titulo: "Alarmas activas más representativas",
+    singular: "Alarma activa",
+    campos: [
+      texto("subestacion", "Subestación", 500, { sugerencias: true }),
+      texto("elemento", "Elemento", 500),
+      { clave: "prioridad", etiqueta: "Prioridad", tipo: "seleccion", opcionesDe: { fuente: "parametros", tipo: "Prioridad" }, requerido: true, lista: true },
+      { clave: "tipo_alarma", etiqueta: "Tipo de alarma", tipo: "seleccion", opcionesDe: { fuente: "parametros", tipo: "Prioridad", dependiente: true }, dependeDe: "prioridad", requerido: true, lista: true },
+      FECHA_INICIAL,
+      FECHA_FINAL,
+      REGION,
+      OBSERVACIONES,
+    ],
+  }),
+
+  fallos_sistemas: modulo({
+    clave: "fallos_sistemas",
+    tabla: '"SphaerAI_turnos_fallos_sistemas"',
+    titulo: "Fallos en sistemas corporativos",
+    singular: "Fallo en sistema corporativo",
+    campos: [texto("tipo_programa", "Tipo de programa", 500, { sugerencias: true }), texto("fallo", "Fallo", 500), FECHA_INICIAL, FECHA_FINAL, OBSERVACIONES],
+  }),
+
+  personal_scd: modulo({
+    clave: "personal_scd",
+    tabla: '"SphaerAI_turnos_personal_scd"',
+    titulo: "Personal en subestaciones sin consignación",
+    singular: "Registro de personal",
+    campos: [
+      texto("subestacion", "Subestación", 500, { sugerencias: true }),
+      texto("nombre", "Nombre", 500),
+      {
+        clave: "turno",
+        etiqueta: "Turno",
+        tipo: "seleccion",
+        opciones: [
+          { valor: "DIA", etiqueta: "DIA" },
+          { valor: "NOCHE", etiqueta: "NOCHE" },
+        ],
+        requerido: true,
+        lista: true,
+      },
+      FECHA_INICIAL,
+      FECHA_FINAL,
+      REGION,
+      OBSERVACIONES,
+    ],
+  }),
+
+  hechos_relevantes: modulo({
+    clave: "hechos_relevantes",
+    tabla: '"SphaerAI_turnos_hechos_relevantes"',
+    titulo: "Hechos relevantes STR y STN",
+    singular: "Hecho relevante",
+    campos: [texto("subestacion", "Subestación", 100, { sugerencias: true }), texto("elemento", "Elemento", 100), REGION, FECHA_INICIAL, FECHA_FINAL, OBSERVACIONES],
+  }),
+
+  coordinacion_oms: modulo({
+    clave: "coordinacion_oms",
+    tabla: '"SphaerAI_turnos_coordinacion_oms"',
+    titulo: "Coordinación OMS",
+    singular: "Coordinación OMS",
+    campos: [
+      texto("subestacion", "Subestación", 50, { sugerencias: true }),
+      texto("elemento", "Elemento", 50),
+      texto("descargo", "No. descargo/consignación", 50),
+      FECHA_INICIAL,
+      FECHA_FINAL,
+      REGION,
+      OBSERVACIONES,
+    ],
+  }),
 });
 
 export const moduloPorClave = (clave) => (Object.prototype.hasOwnProperty.call(MODULOS, clave) ? MODULOS[clave] : null);
 
-/** Lo que se envía al frontend (sin detalles internos como el nombre de la tabla). */
+/** Lo que se envía al frontend (sin detalles internos como el nombre de la tabla). `m` puede traer las opciones ya resueltas. */
 export const definicionPublica = (m) => ({
   clave: m.clave,
   titulo: m.titulo,
@@ -48,7 +199,7 @@ export const definicionPublica = (m) => ({
   estados: m.estados,
   fechaInicio: m.fechaInicio ?? null,
   fechaFin: m.fechaFin ?? null,
-  campos: m.campos.map(({ clave, etiqueta, tipo, max, requerido, soloFinalizar, lista, filtro, sugerencias, catalogo, opciones }) => ({
-    clave, etiqueta, tipo, max, requerido: !!requerido, soloFinalizar: !!soloFinalizar, lista: !!lista, filtro: !!filtro, sugerencias: !!sugerencias, catalogo, opciones,
+  campos: m.campos.map(({ clave, etiqueta, tipo, max, requerido, soloFinalizar, lista, filtro, sugerencias, catalogo, opciones, opcionesPorValor, dependeDe }) => ({
+    clave, etiqueta, tipo, max, requerido: !!requerido, soloFinalizar: !!soloFinalizar, lista: !!lista, filtro: !!filtro, sugerencias: !!sugerencias, catalogo, opciones, opcionesPorValor, dependeDe,
   })),
 });

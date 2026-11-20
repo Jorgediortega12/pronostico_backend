@@ -49,6 +49,10 @@ export default class TurnosRegistrosModel {
 
   catalogo = async (session, clave) => (await createConectionPG(session).query(q.catalogo(clave))).rows;
 
+  secciones = async (session) => (await createConectionPG(session).query(q.secciones())).rows;
+
+  parametrosDeTipo = async (session, tipo) => (await createConectionPG(session).query(q.parametrosDeTipo(), [tipo])).rows;
+
   sugerencias = async (session, modulo, campo) => {
     const { rows } = await createConectionPG(session).query(q.sugerencias(modulo, campo));
     return rows.map((r) => r.valor);
