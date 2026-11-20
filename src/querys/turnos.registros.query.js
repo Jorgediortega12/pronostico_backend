@@ -25,7 +25,8 @@ const seleccion = (m) => `
          r.usuariocrear_id, ${NOMBRE_PERSONA("uc")} AS creador,
          r.usuariofinaliza_id, ${NOMBRE_PERSONA("uf")} AS finalizador,
          r.usuariorecibetur_id, ${NOMBRE_PERSONA("ur")} AS receptor,
-         r.fechacrearinicial, r.fechacrearfin`;
+         to_char(r.fechacrearinicial AT TIME ZONE 'America/Bogota', ${FECHA_SQL}) AS fechacrearinicial,
+         to_char(r.fechacrearfin AT TIME ZONE 'America/Bogota', ${FECHA_SQL}) AS fechacrearfin`;
 
 const escaparLike = (t) => t.replace(/[\\%_]/g, (x) => `\\${x}`);
 
