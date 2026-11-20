@@ -11,5 +11,16 @@ export default function () {
   router.get("/contexto", controllers.contexto);
   // Inicio de turno: la persona confirma zona, sección y turno (una vez por turno).
   router.post("/iniciar", validator(schema.iniciarTurno), controllers.iniciarTurno);
+
+  // Registros operativos. El módulo (eventos, ...) está definido en src/utils/turnosModulos.js; un módulo desconocido responde 404.
+  router.get("/modulos", controllers.modulos);
+  router.get("/registros/:modulo", controllers.listarRegistros);
+  router.get("/registros/:modulo/sugerencias", controllers.sugerenciasRegistro); // antes de /:id
+  router.get("/registros/:modulo/:id", controllers.obtenerRegistro);
+  router.post("/registros/:modulo", controllers.crearRegistro);
+  router.put("/registros/:modulo/:id", controllers.actualizarRegistro);
+  router.post("/registros/:modulo/:id/finalizar", controllers.finalizarRegistro);
+  router.post("/registros/:modulo/:id/habilitar", controllers.habilitarRegistro);
+  router.delete("/registros/:modulo/:id", controllers.anularRegistro);
   return router;
 }

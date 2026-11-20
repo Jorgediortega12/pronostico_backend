@@ -1,0 +1,61 @@
+import { createConectionPG } from "../helpers/connections.js";
+import * as q from "../querys/turnos.registros.query.js";
+
+// Acceso a datos de los registros. `destino` es la sesión de la empresa o una conexión dentro de una transacción (ver TurnosModel.transaccion).
+const conexion = (destino) => (typeof destino?.query === "function" ? destino : createConectionPG(destino));
+
+export default class TurnosRegistrosModel {
+  static instance;
+  static getInstance() {
+    if (!TurnosRegistrosModel.instance) TurnosRegistrosModel.instance = new TurnosRegistrosModel();
+    return TurnosRegistrosModel.instance;
+  }
+
+  listar = async (session, modulo, filtros) => {
+    const { sqlFilas, params, sqlConteo, paramsConteo } = q.listar(modulo, filtros);
+    const con = createConectionPG(session);
+    const [filas, conteo] = await Promise.all([con.query(sqlFilas, params), con.query(sqlConteo, paramsConteo)]);
+    return { filas: filas.rows, total: conteo.rows[0].total };
+  };
+
+  obtener = async (destino, modulo, id) => {
+    const { rows } = await conexion(destino).query(q.obtener(modulo), [id]);
+    return rows[0] ?? null;
+  };
+
+  insertar = async (destino, modulo, columnas) => {
+    const { sql, params } = q.insertar(modulo, columnas);
+    const { rows } = await conexion(destino).query(sql, params);
+    return rows[0].id;
+  };
+
+  /** true si se actualizó (existía y estaba pendiente). */
+  actualizar = async (destino, modulo, id, columnas) => {
+    if (Object.keys(columnas).length === 0) return true;
+    const { sql, params } = q.actualizar(modulo, columnas);
+    const { rowCount } = await conexion(destino).query(sql, params(id));
+    return rowCount === 1;
+  };
+
+  finalizar = async (destino, modulo, id, { fechaFin, usuarioCod, turno }) => {
+    const { rowCount } = await conexion(destino).query(q.finalizar(modulo), [fechaFin, usuarioCod, turno, id]);
+    return rowCount === 1;
+  };
+
+  anular = async (destino, modulo, id) => (await conexion(destino).query(q.anular(modulo), [id])).rowCount === 1;
+  habilitar = async (destino, modulo, id) => (await conexion(destino).query(q.habilitar(modulo), [id])).rowCount === 1;
+
+  existeEnCatalogo = async (destino, catalogo, id) => (await conexion(destino).query(q.existeEnCatalogo(catalogo), [id])).rowCount === 1;
+
+  catalogo = async (session, clave) => (await createConectionPG(session).query(q.catalogo(clave))).rows;
+
+  sugerencias = async (session, modulo, campo) => {
+    const { rows } = await createConectionPG(session).query(q.sugerencias(modulo, campo));
+    return rows.map((r) => r.valor);
+  };
+
+  pendientes = async (session, modulo, zonaId) => {
+    const { rows } = await createConectionPG(session).query(q.resumenPendientes(modulo), [zonaId]);
+    return rows[0].pendientes;
+  };
+}

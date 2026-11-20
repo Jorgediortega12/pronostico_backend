@@ -1,0 +1,113 @@
+// Consultas genéricas de los registros de Entrega de turnos. Se arman a partir de la DEFINICIÓN del módulo (src/utils/turnosModulos.js):
+// los nombres de tabla y de columna salen solo de ahí, nunca de lo que envía el usuario; los valores siempre van como parámetros ($n).
+import { CATALOGOS } from "../utils/turnosModulos.js";
+
+const FECHA_SQL = `'YYYY-MM-DD"T"HH24:MI:SS'`;
+const NOMBRE_PERSONA = (alias) => `NULLIF(trim(concat_ws(' ', ${alias}.pnombre, ${alias}.papellido)), '')`;
+
+const camposSelect = (m) => m.campos.map((c) => (c.tipo === "fechahora" ? `to_char(r.${c.clave}, ${FECHA_SQL}) AS ${c.clave}` : `r.${c.clave}`));
+const catalogos = (m) => m.campos.filter((c) => c.tipo === "catalogo");
+
+const desdeYJoins = (m) => `
+  FROM ${m.tabla} r
+  LEFT JOIN "SphaerAI_turnos_zona" z ON z.id = r.zona_id
+  LEFT JOIN "SphaerAI_turnos_seccion" s ON s.id = r.seccion_id
+  LEFT JOIN usu_usuario uc ON uc.cod = r.usuariocrear_id
+  LEFT JOIN usu_usuario uf ON uf.cod = r.usuariofinaliza_id
+  LEFT JOIN usu_usuario ur ON ur.cod = r.usuariorecibetur_id
+  ${catalogos(m).map((c) => `LEFT JOIN ${CATALOGOS[c.catalogo].tabla} cat_${c.clave} ON cat_${c.clave}.id = r.${c.clave}`).join("\n  ")}`;
+
+const seleccion = (m) => `
+  SELECT r.id, ${camposSelect(m).join(", ")},
+         ${catalogos(m).map((c) => `cat_${c.clave}.${CATALOGOS[c.catalogo].etiqueta} AS ${c.clave}__nombre`).join(", ")}${catalogos(m).length ? "," : ""}
+         r.estado, r.informediario, r.revisado, r.zona_id, r.seccion_id, z.nombre AS zona, s.nombre AS seccion,
+         r.turnocrear, r.turnofinalizar,
+         r.usuariocrear_id, ${NOMBRE_PERSONA("uc")} AS creador,
+         r.usuariofinaliza_id, ${NOMBRE_PERSONA("uf")} AS finalizador,
+         r.usuariorecibetur_id, ${NOMBRE_PERSONA("ur")} AS receptor,
+         r.fechacrearinicial, r.fechacrearfin`;
+
+const escaparLike = (t) => t.replace(/[\\%_]/g, (x) => `\\${x}`);
+
+/**
+ * Listado. f: { zonaId (número o null = "sin asignar"), estado: "1" | "2" | "todos", q, desde, hasta, filtros: {campo: valor}, limite, offset }.
+ *   Zona: la del usuario más los registros sin zona (como en el original). null: solo los sin zona.
+ *   "2" y "todos" incluyen solo lo resuelto en las últimas 24 h, que es lo que el listado original pretendía mostrar.
+ */
+export const listar = (m, f) => {
+  const params = [];
+  const p = (v) => {
+    params.push(v);
+    return `$${params.length}`;
+  };
+  const donde = ["r.estado <> -1"];
+
+  donde.push(f.zonaId === null ? "r.zona_id IS NULL" : `(r.zona_id = ${p(f.zonaId)} OR r.zona_id IS NULL)`);
+
+  if (f.estado === "1") donde.push("r.estado = 1");
+  else if (f.estado === "2") donde.push("(r.estado = 2 AND r.fechacrearfin >= now() - interval '24 hours')");
+  else donde.push("(r.estado = 1 OR (r.estado = 2 AND r.fechacrearfin >= now() - interval '24 hours'))");
+
+  if (f.q) {
+    const patron = p(`%${escaparLike(f.q)}%`);
+    const partes = m.campos
+      .filter((c) => ["texto", "textoLargo", "entero"].includes(c.tipo))
+      .map((c) => `r.${c.clave}::text ILIKE ${patron}`)
+      .concat(catalogos(m).map((c) => `cat_${c.clave}.${CATALOGOS[c.catalogo].etiqueta} ILIKE ${patron}`));
+    if (partes.length) donde.push(`(${partes.join(" OR ")})`);
+  }
+  if (m.fechaInicio && f.desde) donde.push(`r.${m.fechaInicio}::date >= ${p(f.desde)}::date`);
+  if (m.fechaInicio && f.hasta) donde.push(`r.${m.fechaInicio}::date <= ${p(f.hasta)}::date`);
+  for (const [clave, valor] of Object.entries(f.filtros ?? {})) donde.push(`r.${clave} = ${p(valor)}`);
+
+  const where = `WHERE ${donde.join(" AND ")}`;
+  const orden = m.fechaInicio ? `r.${m.fechaInicio} DESC NULLS LAST, r.id DESC` : "r.id DESC";
+  const paramsConteo = [...params];
+  const sqlFilas = `${seleccion(m)} ${desdeYJoins(m)} ${where} ORDER BY ${orden} LIMIT ${p(f.limite)} OFFSET ${p(f.offset)}`;
+  const sqlConteo = `SELECT count(*)::int AS total ${desdeYJoins(m)} ${where}`;
+  return { sqlFilas, params, sqlConteo, paramsConteo };
+};
+
+export const obtener = (m) => `${seleccion(m)} ${desdeYJoins(m)} WHERE r.id = $1`;
+
+/** Alta. columnas: { columna: valor } (ya validadas); fechacrearinicial siempre se fija aquí. */
+export const insertar = (m, columnas) => {
+  const claves = Object.keys(columnas);
+  const marcas = claves.map((_, i) => `$${i + 1}`);
+  return {
+    sql: `INSERT INTO ${m.tabla} (${claves.join(", ")}, fechacrearinicial${columnas.estado === 2 ? ", fechacrearfin" : ""})
+          VALUES (${marcas.join(", ")}, now()${columnas.estado === 2 ? ", now()" : ""}) RETURNING id`,
+    params: claves.map((k) => columnas[k]),
+  };
+};
+
+/** Edición: solo registros pendientes (estado = 1). Si no se actualiza ninguna fila, el registro no existe o ya no está pendiente. */
+export const actualizar = (m, columnas) => {
+  const claves = Object.keys(columnas);
+  return {
+    sql: `UPDATE ${m.tabla} SET ${claves.map((k, i) => `${k} = $${i + 1}`).join(", ")} WHERE id = $${claves.length + 1} AND estado = 1 RETURNING id`,
+    params: (id) => [...claves.map((k) => columnas[k]), id],
+  };
+};
+
+export const finalizar = (m) => `
+  UPDATE ${m.tabla}
+     SET estado = 2, ${m.fechaFin} = $1, usuariofinaliza_id = $2, turnofinalizar = $3, fechacrearfin = now()
+   WHERE id = $4 AND estado = 1 RETURNING id`;
+
+export const cambiarEstado = (m) => `UPDATE ${m.tabla} SET estado = $1 WHERE id = $2 AND estado <> $1 AND estado <> -1 RETURNING id`;
+export const habilitar = (m) => `UPDATE ${m.tabla} SET estado = 1 WHERE id = $1 AND estado <> 1 RETURNING id`;
+export const anular = (m) => `UPDATE ${m.tabla} SET estado = -1 WHERE id = $1 AND estado <> -1 RETURNING id`;
+
+/** Opciones de un catálogo para los selectores del formulario y de los filtros. */
+export const catalogo = (clave) => `SELECT id, ${CATALOGOS[clave].etiqueta} AS nombre FROM ${CATALOGOS[clave].tabla} ORDER BY id`;
+
+export const existeEnCatalogo = (catalogo) => `SELECT 1 FROM ${CATALOGOS[catalogo].tabla} WHERE id = $1`;
+
+export const sugerencias = (m, campo) => `
+  SELECT DISTINCT ${campo} AS valor FROM ${m.tabla}
+   WHERE ${campo} IS NOT NULL AND ${campo} <> '' AND estado <> -1 ORDER BY 1 LIMIT 200`;
+
+export const resumenPendientes = (m) => `
+  SELECT count(*)::int AS pendientes FROM ${m.tabla} r
+   WHERE r.estado = 1 AND (r.zona_id = $1 OR r.zona_id IS NULL)`;

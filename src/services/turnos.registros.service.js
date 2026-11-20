@@ -1,0 +1,305 @@
+import TurnosService from "./turnos.service.js";
+import TurnosModel from "../models/turnos.model.js";
+import TurnosRegistrosModel from "../models/turnos.registros.model.js";
+import { CATALOGOS, ESTADO, MODULOS, definicionPublica, moduloPorClave } from "../utils/turnosModulos.js";
+import { tienePermiso, permiteAlcance } from "../utils/turnosPermisos.js";
+import { fechaLocalColombia, puedeVerRegistro, resumenErrores, validarCampos, validarRangoFechas, valorInformeDiario } from "../utils/turnosRegistros.js";
+
+const turnos = TurnosService.getInstance();
+const base = TurnosModel.getInstance();
+const registros = TurnosRegistrosModel.getInstance();
+
+const errorHttp = (statusCode, message, extra = {}) => Object.assign(new Error(message), { statusCode }, extra);
+
+const modulo = (clave) => {
+  const m = moduloPorClave(clave);
+  if (!m) throw errorHttp(404, "El módulo no existe.");
+  return m;
+};
+const idValido = (id) => {
+  const n = Number(id);
+  if (!Number.isInteger(n) || n <= 0) throw errorHttp(400, "Identificador no válido.");
+  return n;
+};
+const idONull = (v) => (v == null || v === "" || Number(v) === 0 ? null : Number(v));
+const entre = (n, min, max, defecto) => (Number.isInteger(n) ? Math.min(Math.max(n, min), max) : defecto);
+const FECHA_DIA = /^\d{4}-\d{2}-\d{2}$/;
+
+const SIN_ACCESO_AL_REGISTRO = "No tienes acceso a ese registro.";
+const NO_PENDIENTE = "La tarea no existe o se encuentra finalizada.";
+
+/** Fila de base de datos -> respuesta del API (campos del módulo, nombres legibles y qué acciones puede hacer esta persona). */
+const adaptar = (m, f, rolId) => {
+  const campos = {};
+  for (const c of m.campos) {
+    campos[c.clave] = f[c.clave] ?? null;
+    if (c.tipo === "catalogo") campos[`${c.clave}__nombre`] = f[`${c.clave}__nombre`] ?? null;
+  }
+  const abierto = f.estado === ESTADO.PENDIENTE;
+  return {
+    id: f.id,
+    campos,
+    estado: f.estado,
+    estado_nombre: m.estados[f.estado] ?? "SIN DATOS",
+    informediario: f.informediario === 1,
+    revisado: f.revisado,
+    zona: f.zona_id == null ? null : { id: f.zona_id, nombre: f.zona },
+    seccion: f.seccion_id == null ? null : { id: f.seccion_id, nombre: f.seccion },
+    turno_creacion: f.turnocrear,
+    turno_finalizacion: f.turnofinalizar,
+    creador: f.usuariocrear_id == null ? null : { cod: Number(f.usuariocrear_id), nombre: f.creador },
+    finalizador: f.usuariofinaliza_id == null ? null : { cod: Number(f.usuariofinaliza_id), nombre: f.finalizador },
+    receptor: f.usuariorecibetur_id == null ? null : { cod: Number(f.usuariorecibetur_id), nombre: f.receptor },
+    creado_en: f.fechacrearinicial,
+    finalizado_en: f.fechacrearfin,
+    acciones: {
+      editar: abierto && tienePermiso(rolId, "registros.editar"),
+      finalizar: abierto && tienePermiso(rolId, "registros.finalizar"),
+      anular: f.estado !== ESTADO.ANULADO && tienePermiso(rolId, "registros.anular"),
+      habilitar: f.estado !== ESTADO.PENDIENTE && tienePermiso(rolId, "registros.habilitar"),
+    },
+  };
+};
+
+export default class TurnosRegistrosService {
+  static instance;
+  static getInstance() {
+    if (!TurnosRegistrosService.instance) TurnosRegistrosService.instance = new TurnosRegistrosService();
+    return TurnosRegistrosService.instance;
+  }
+
+  /**
+   * Definiciones de los módulos que el rol puede ver (el frontend dibuja listados y formularios a partir de esto)
+   * y las opciones de cada catálogo que esos módulos usan (por ahora, las regiones).
+   */
+  modulos = async (session, usuarioCod) => {
+    await turnos.exigirPermiso(session, usuarioCod, "registros.ver");
+    const definiciones = Object.values(MODULOS);
+    const usados = [...new Set(definiciones.flatMap((m) => m.campos.filter((c) => c.tipo === "catalogo").map((c) => c.catalogo)))];
+    const catalogos = {};
+    for (const clave of usados) catalogos[clave] = await registros.catalogo(session, clave);
+    return { modulos: definiciones.map(definicionPublica), catalogos };
+  };
+
+  listar = async (session, usuarioCod, clave, consulta = {}) => {
+    const m = modulo(clave);
+    const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.ver");
+
+    const zonaId = idONull(consulta.zona_id);
+    if (!permiteAlcance(alcance, zonaId, null)) throw errorHttp(403, "No puedes ver registros de esa zona.");
+
+    const estado = consulta.estado === undefined || consulta.estado === "" ? "1" : String(consulta.estado);
+    if (!["1", "2", "todos"].includes(estado)) throw errorHttp(400, "El estado indicado no es válido.");
+
+    const filtros = {};
+    for (const c of m.campos.filter((x) => x.filtro)) {
+      const v = consulta[c.clave];
+      if (v === undefined || v === "") continue;
+      const n = Number(v);
+      if (!Number.isInteger(n)) throw errorHttp(400, `${c.etiqueta} no es válido.`);
+      filtros[c.clave] = n;
+    }
+    for (const k of ["desde", "hasta"]) {
+      if (consulta[k] && !FECHA_DIA.test(String(consulta[k]))) throw errorHttp(400, "Las fechas deben tener el formato AAAA-MM-DD.");
+    }
+    const limite = entre(Number(consulta.limite), 1, 500, 100);
+    const pagina = entre(Number(consulta.pagina), 1, 100000, 1);
+
+    const { filas, total } = await registros.listar(session, m, {
+      zonaId,
+      estado,
+      q: consulta.q ? String(consulta.q).trim().slice(0, 100) : "",
+      desde: consulta.desde || null,
+      hasta: consulta.hasta || null,
+      filtros,
+      limite,
+      offset: (pagina - 1) * limite,
+    });
+    return { modulo: m.clave, total, pagina, limite, filas: filas.map((f) => adaptar(m, f, usuario.rol_id)) };
+  };
+
+  obtener = async (session, usuarioCod, clave, id) => {
+    const m = modulo(clave);
+    const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.ver");
+    const fila = await this.#existente(session, m, idValido(id), alcance);
+    return adaptar(m, fila, usuario.rol_id);
+  };
+
+  /**
+   * Alta. body: { campos, informediario, estado (1 o 2), zona_id, seccion_id, turno_id }.
+   * Crear un registro ya resuelto (estado 2) exige además la fecha final, como el formulario original.
+   */
+  crear = async (session, usuarioCod, clave, body = {}, ahora = new Date()) => {
+    const m = modulo(clave);
+    const ctx = await this.#base(session, usuarioCod, "registros.crear");
+    const { usuario } = ctx;
+    const { zonaId, seccionId, turno } = turnos.validarSeleccion(ctx, body);
+
+    const estado = body.estado === undefined || body.estado === null || body.estado === "" ? ESTADO.PENDIENTE : Number(body.estado);
+    if (![ESTADO.PENDIENTE, ESTADO.RESUELTA].includes(estado)) throw errorHttp(400, "El estado indicado no es válido.");
+
+    const { valores, errores } = validarCampos(m, body.campos, "crear");
+    let fin = null;
+    if (estado === ESTADO.RESUELTA) {
+      const f = validarCampos(m, body.campos, "finalizar");
+      Object.assign(errores, f.errores);
+      fin = f.valores;
+    }
+    const rango = estado === ESTADO.RESUELTA ? validarRangoFechas(m, valores[m.fechaInicio], fin?.[m.fechaFin]) : null;
+    if (rango) errores[m.fechaFin] = rango;
+    await this.#validarCatalogos(session, m, valores, errores);
+    if (Object.keys(errores).length) throw errorHttp(400, resumenErrores(errores), { errores });
+
+    const columnas = {
+      ...valores,
+      ...(fin ?? {}),
+      zona_id: zonaId,
+      seccion_id: seccionId,
+      turnocrear: turno.nombre,
+      usuariocrear_id: usuario.usuario_cod,
+      usuarioinformediario_id: usuario.usuario_cod,
+      usuariorevisado_id: usuario.usuario_cod, // quien lo crea ya lo conoce: no queda "por revisar" para él
+      revisado: 0,
+      informediario: valorInformeDiario(usuario.rol_id, body.informediario),
+      estado,
+      ...(estado === ESTADO.RESUELTA ? { usuariofinaliza_id: usuario.usuario_cod, turnofinalizar: turno.nombre } : {}),
+    };
+
+    const id = await base.transaccion(session, async (con) => {
+      const nuevo = await registros.insertar(con, m, columnas);
+      await base.insertAuditoria(con, {
+        usuarioCod: Number(usuario.usuario_cod), rolId: usuario.rol_id, accion: "creacion", modulo: m.clave, registroId: nuevo,
+        detalle: { estado, zona_id: zonaId, seccion_id: seccionId, turno: turno.nombre, hora: ahora.toISOString() },
+      });
+      return nuevo;
+    });
+    return this.obtener(session, usuarioCod, clave, id);
+  };
+
+  /** Edición de un registro pendiente. body: { campos, informediario }. Los resueltos ya no se editan (como en el original). */
+  actualizar = async (session, usuarioCod, clave, id, body = {}) => {
+    const m = modulo(clave);
+    const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.editar");
+    const idn = idValido(id);
+    const actual = await this.#existente(session, m, idn, alcance);
+    if (actual.estado !== ESTADO.PENDIENTE) throw errorHttp(409, NO_PENDIENTE);
+
+    const { valores, errores } = validarCampos(m, body.campos, "editar");
+    await this.#validarCatalogos(session, m, valores, errores);
+    if (Object.keys(errores).length) throw errorHttp(400, resumenErrores(errores), { errores });
+
+    const columnas = { ...valores };
+    // Solo los roles que deciden sobre el informe pueden cambiarlo; si no lo indican, queda como estaba.
+    const informe = body.informediario === undefined ? actual.informediario : valorInformeDiario(usuario.rol_id, body.informediario);
+    columnas.informediario = tienePermiso(usuario.rol_id, "informe.generar") ? informe : actual.informediario;
+    if (actual.revisado === null || actual.revisado === undefined) {
+      // Una tarea recibida por transferencia queda "por revisar"; editarla cuenta como haberla visto.
+      columnas.revisado = 0;
+      columnas.usuariorevisado_id = usuario.usuario_cod;
+    }
+
+    const cambios = {};
+    for (const [k, v] of Object.entries(columnas)) {
+      const antes = actual[k];
+      if (String(antes ?? "") !== String(v ?? "")) cambios[k] = [antes ?? null, v ?? null];
+    }
+
+    await base.transaccion(session, async (con) => {
+      const hecho = await registros.actualizar(con, m, idn, columnas);
+      if (!hecho) throw errorHttp(409, NO_PENDIENTE);
+      await base.insertAuditoria(con, {
+        usuarioCod: Number(usuario.usuario_cod), rolId: usuario.rol_id, accion: "edicion", modulo: m.clave, registroId: idn, detalle: { cambios },
+      });
+    });
+    return this.obtener(session, usuarioCod, clave, idn);
+  };
+
+  /** Finalizar (pasar a RESUELTA). body: { fechafin (opcional, por defecto ahora en Colombia), turno_id }. */
+  finalizar = async (session, usuarioCod, clave, id, body = {}, ahora = new Date()) => {
+    const m = modulo(clave);
+    if (!m.fechaFin) throw errorHttp(400, "Este módulo no se finaliza.");
+    const ctx = await this.#base(session, usuarioCod, "registros.finalizar");
+    const { usuario, alcance, turnos: catalogoTurnos } = ctx;
+    const idn = idValido(id);
+    const actual = await this.#existente(session, m, idn, alcance);
+    if (actual.estado !== ESTADO.PENDIENTE) throw errorHttp(409, NO_PENDIENTE);
+
+    const turno = catalogoTurnos.find((t) => t.id === Number(body.turno_id));
+    if (!turno) throw errorHttp(400, "El turno indicado no existe.");
+
+    const datos = { ...(body.campos ?? {}) };
+    if (datos[m.fechaFin] === undefined || datos[m.fechaFin] === "") datos[m.fechaFin] = body[m.fechaFin] ?? fechaLocalColombia(ahora);
+    const { valores, errores } = validarCampos(m, datos, "finalizar");
+    const rango = validarRangoFechas(m, actual[m.fechaInicio], valores[m.fechaFin]);
+    if (rango) errores[m.fechaFin] = rango;
+    if (Object.keys(errores).length) throw errorHttp(400, resumenErrores(errores), { errores });
+
+    await base.transaccion(session, async (con) => {
+      const hecho = await registros.finalizar(con, m, idn, { fechaFin: valores[m.fechaFin], usuarioCod: usuario.usuario_cod, turno: turno.nombre });
+      if (!hecho) throw errorHttp(409, NO_PENDIENTE);
+      await base.insertAuditoria(con, {
+        usuarioCod: Number(usuario.usuario_cod), rolId: usuario.rol_id, accion: "finalizacion", modulo: m.clave, registroId: idn,
+        detalle: { fecha_fin: valores[m.fechaFin], turno: turno.nombre },
+      });
+    });
+    return this.obtener(session, usuarioCod, clave, idn);
+  };
+
+  /** Anular (estado -1). Solo el rol 1, como en el original. */
+  anular = async (session, usuarioCod, clave, id) => this.#cambiar(session, usuarioCod, clave, id, "registros.anular", "anulacion", registros.anular);
+
+  /** Habilitar: devuelve a PENDIENTE un registro resuelto o anulado. Solo el rol 1. */
+  habilitar = async (session, usuarioCod, clave, id) => this.#cambiar(session, usuarioCod, clave, id, "registros.habilitar", "habilitacion", registros.habilitar);
+
+  /** Valores ya usados en un campo (para ofrecerlos al escribir; los catálogos de Oracle se escriben a mano en la entrega 1). */
+  sugerencias = async (session, usuarioCod, clave, campo) => {
+    const m = modulo(clave);
+    await this.#base(session, usuarioCod, "registros.ver");
+    const c = m.campos.find((x) => x.clave === campo && x.sugerencias);
+    if (!c) throw errorHttp(404, "Ese campo no ofrece sugerencias.");
+    return registros.sugerencias(session, m, c.clave);
+  };
+
+  // ── internos ──────────────────────────────────────────────────────────────────────────────────────────────────────
+  #base = async (session, usuarioCod, permiso) => {
+    const ctx = await turnos.baseDeUsuario(session, usuarioCod);
+    if (permiso && !tienePermiso(ctx.usuario.rol_id, permiso)) throw errorHttp(403, "No tienes permiso para esta acción.");
+    return ctx;
+  };
+
+  /** El registro, si existe, no está anulado y su zona está en el alcance de la persona. */
+  #existente = async (session, m, id, alcance) => {
+    const fila = await registros.obtener(session, m, id);
+    if (!fila || fila.estado === ESTADO.ANULADO) throw errorHttp(404, "El registro no existe.");
+    if (!puedeVerRegistro(alcance, fila.zona_id)) throw errorHttp(403, SIN_ACCESO_AL_REGISTRO);
+    return fila;
+  };
+
+  /** Los campos de catálogo deben apuntar a una fila que exista (si no, la base fallaría con un error técnico). */
+  #validarCatalogos = async (session, m, valores, errores) => {
+    for (const c of m.campos.filter((x) => x.tipo === "catalogo")) {
+      const v = valores[c.clave];
+      if (v === undefined || v === null || errores[c.clave]) continue;
+      if (!CATALOGOS[c.catalogo] || !(await registros.existeEnCatalogo(session, c.catalogo, v))) errores[c.clave] = `${c.etiqueta} no es válido.`;
+    }
+  };
+
+  #cambiar = async (session, usuarioCod, clave, id, permiso, accion, operacion) => {
+    const m = modulo(clave);
+    const { usuario, alcance } = await this.#base(session, usuarioCod, permiso);
+    const idn = idValido(id);
+    const antes = await registros.obtener(session, m, idn);
+    if (!antes || (accion === "habilitacion" ? false : antes.estado === ESTADO.ANULADO)) throw errorHttp(404, "El registro no existe.");
+    if (!puedeVerRegistro(alcance, antes.zona_id)) throw errorHttp(403, SIN_ACCESO_AL_REGISTRO);
+
+    await base.transaccion(session, async (con) => {
+      const hecho = await operacion(con, m, idn);
+      if (!hecho) throw errorHttp(409, accion === "habilitacion" ? "El registro ya está pendiente." : "El registro ya está anulado.");
+      await base.insertAuditoria(con, {
+        usuarioCod: Number(usuario.usuario_cod), rolId: usuario.rol_id, accion, modulo: m.clave, registroId: idn, detalle: { estado_anterior: antes.estado },
+      });
+    });
+    // Un registro anulado ya no se consulta (404): se devuelve solo el resultado de la acción.
+    return accion === "anulacion" ? { id: idn, estado: ESTADO.ANULADO } : this.obtener(session, usuarioCod, clave, idn);
+  };
+}

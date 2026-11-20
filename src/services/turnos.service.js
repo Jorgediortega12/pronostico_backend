@@ -1,4 +1,5 @@
 import TurnosModel from "../models/turnos.model.js";
+import { MODULOS } from "../utils/turnosModulos.js";
 import { NOMBRE_ROL, permisosDeRol, tienePermiso, turnoVigente, construirAlcance, permiteAlcance, finDelTurno, minutosEnBogota } from "../utils/turnosPermisos.js";
 
 const model = TurnosModel.getInstance();
@@ -41,29 +42,42 @@ export default class TurnosService {
     return usuario;
   };
 
-  /**
-   * Inicio de turno (una vez por turno): la persona confirma en qué zona, sección y turno va a trabajar.
-   * Se valida contra lo que su rol/asignaciones permiten (no se confía en la pantalla), se registra en la auditoría
-   * y se devuelve cuándo vence (fin de ese turno, hora de Colombia). 0 o vacío = "sin asignar" (NULL), como en el original.
-   */
-  iniciarTurno = async (session, usuarioCod, { zona_id, seccion_id, turno_id }, ahora = new Date()) => {
+  /** Usuario del módulo + su alcance por zona/sección + los turnos: lo que necesita cualquier operación sobre registros. */
+  baseDeUsuario = async (session, usuarioCod) => {
     const usuario = await this.usuarioModulo(session, usuarioCod);
     const [asignaciones, zonas, turnos] = await Promise.all([
       model.getAsignaciones(session, usuarioCod),
       model.getZonasConSecciones(session),
       model.getTurnos(session),
     ]);
-    const idONull = (v) => (v == null || Number(v) === 0 ? null : Number(v));
+    return { usuario, alcance: construirAlcance({ asignaciones, zonas }), turnos };
+  };
+
+  /**
+   * Valida zona, sección y turno elegidos contra lo que la persona puede operar (el servidor no confía en la pantalla).
+   * 0 o vacío = "sin asignar" (NULL), como en el original. Lanza 400/403; devuelve { zonaId, seccionId, turno }.
+   */
+  validarSeleccion = ({ alcance, turnos }, { zona_id, seccion_id, turno_id }) => {
+    const idONull = (v) => (v == null || v === "" || Number(v) === 0 ? null : Number(v));
     const zonaId = idONull(zona_id);
     const seccionId = idONull(seccion_id);
 
     const turno = turnos.find((t) => t.id === Number(turno_id));
     if (!turno) throw errorHttp(400, "El turno indicado no existe.");
-
-    const alcance = construirAlcance({ asignaciones, zonas });
     if (!permiteAlcance(alcance, zonaId, seccionId)) throw errorHttp(403, "No puedes operar en esa zona o sección.");
-    const zona = zonas.find((z) => z.id === zonaId);
+    const zona = alcance.zonas.find((z) => z.id === zonaId);
     if (zona && zona.secciones.length > 0 && seccionId === null) throw errorHttp(400, "Elige la sección.");
+    return { zonaId, seccionId, turno };
+  };
+
+  /**
+   * Inicio de turno (una vez por turno): la persona confirma en qué zona, sección y turno va a trabajar.
+   * Se valida contra lo que su rol/asignaciones permiten (no se confía en la pantalla), se registra en la auditoría
+   * y se devuelve cuándo vence (fin de ese turno, hora de Colombia). 0 o vacío = "sin asignar" (NULL), como en el original.
+   */
+  iniciarTurno = async (session, usuarioCod, seleccion, ahora = new Date()) => {
+    const { usuario, alcance, turnos } = await this.baseDeUsuario(session, usuarioCod);
+    const { zonaId, seccionId, turno } = this.validarSeleccion({ alcance, turnos }, seleccion);
 
     const venceEn = finDelTurno(turno, ahora);
     await model.insertAuditoria(session, {
@@ -107,6 +121,8 @@ export default class TurnosService {
       permisos: permisosDeRol(usuario.rol_id),
       alcance: construirAlcance({ asignaciones, zonas }),
       turnos,
+      // Módulos de registro disponibles para este rol: el frontend arma su menú a partir de esto.
+      modulos: tienePermiso(usuario.rol_id, "registros.ver") ? Object.values(MODULOS).map((m) => ({ clave: m.clave, titulo: m.titulo })) : [],
       turno_actual: vigente ? { id: vigente.id, nombre: vigente.nombre } : null,
       hora_colombia: `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`,
     };

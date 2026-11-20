@@ -1,4 +1,5 @@
 import TurnosService from "../../../../../../../services/turnos.service.js";
+import TurnosRegistrosService from "../../../../../../../services/turnos.registros.service.js";
 import Logger from "../../../../../../../helpers/logger.js";
 import { SuccessResponse, InternalError, responseError } from "../../../../../../../helpers/api.response.js";
 
@@ -25,5 +26,91 @@ export const iniciarTurno = async (req, res) => {
     return SuccessResponse(res, data, "Turno iniciado");
   } catch (err) {
     return handleError(res, err, "turnos.iniciar");
+  }
+};
+
+// ── Registros operativos (marco genérico: un módulo = una definición en src/utils/turnosModulos.js) ─────────────────────
+const registros = TurnosRegistrosService.getInstance();
+
+// Los errores de validación llevan el detalle por campo (errores) para que el formulario marque cada uno.
+const errorRegistro = (res, err, accion) => {
+  if (err.statusCode === 400 && err.errores) {
+    Logger.info(`[${accion}] validación: ${err.message}`);
+    return res.status(400).json({ success: false, message: err.message, errores: err.errores });
+  }
+  return handleError(res, err, accion);
+};
+
+const usuario = (req) => req.user.userId ?? null;
+
+export const modulos = async (req, res) => {
+  try {
+    return SuccessResponse(res, await registros.modulos(req.user.session, usuario(req)), "Módulos de registro");
+  } catch (err) {
+    return handleError(res, err, "turnos.modulos");
+  }
+};
+
+export const listarRegistros = async (req, res) => {
+  try {
+    return SuccessResponse(res, await registros.listar(req.user.session, usuario(req), req.params.modulo, req.query), "Registros");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.registros.listar");
+  }
+};
+
+export const obtenerRegistro = async (req, res) => {
+  try {
+    return SuccessResponse(res, await registros.obtener(req.user.session, usuario(req), req.params.modulo, req.params.id), "Registro");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.registros.obtener");
+  }
+};
+
+export const crearRegistro = async (req, res) => {
+  try {
+    return SuccessResponse(res, await registros.crear(req.user.session, usuario(req), req.params.modulo, req.body), "Registro creado");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.registros.crear");
+  }
+};
+
+export const actualizarRegistro = async (req, res) => {
+  try {
+    return SuccessResponse(res, await registros.actualizar(req.user.session, usuario(req), req.params.modulo, req.params.id, req.body), "Registro actualizado");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.registros.actualizar");
+  }
+};
+
+export const finalizarRegistro = async (req, res) => {
+  try {
+    return SuccessResponse(res, await registros.finalizar(req.user.session, usuario(req), req.params.modulo, req.params.id, req.body), "Registro finalizado");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.registros.finalizar");
+  }
+};
+
+export const anularRegistro = async (req, res) => {
+  try {
+    return SuccessResponse(res, await registros.anular(req.user.session, usuario(req), req.params.modulo, req.params.id), "Registro anulado");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.registros.anular");
+  }
+};
+
+export const habilitarRegistro = async (req, res) => {
+  try {
+    return SuccessResponse(res, await registros.habilitar(req.user.session, usuario(req), req.params.modulo, req.params.id), "Registro habilitado");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.registros.habilitar");
+  }
+};
+
+export const sugerenciasRegistro = async (req, res) => {
+  try {
+    return SuccessResponse(res, { valores: await registros.sugerencias(req.user.session, usuario(req), req.params.modulo, req.query.campo) }, "Sugerencias");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.registros.sugerencias");
   }
 };

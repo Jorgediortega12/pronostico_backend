@@ -29,8 +29,31 @@ export default class TurnosModel {
     }));
   };
 
-  insertAuditoria = async (session, { usuarioCod, rolId, accion, modulo = null, registroId = null, entregaId = null, detalle = null }) => {
-    const { rows } = await createConectionPG(session).query(q.insertAuditoria, [
+  /** Ejecuta fn(con) dentro de una transacción: confirma si termina bien, deshace todo si lanza un error. */
+  transaccion = async (session, fn) => {
+    const con = createConectionPG(session);
+    await con.connect();
+    try {
+      await con.query("BEGIN");
+      const resultado = await fn(con);
+      await con.query("COMMIT");
+      return resultado;
+    } catch (err) {
+      try {
+        await con.query("ROLLBACK");
+      } catch {
+        /* la conexión ya estaba caída: nada que deshacer */
+      }
+      throw err;
+    } finally {
+      await con.end();
+    }
+  };
+
+  /** `destino` es la sesión de la empresa o una conexión de una transacción abierta (para auditar en la misma transacción). */
+  insertAuditoria = async (destino, { usuarioCod, rolId, accion, modulo = null, registroId = null, entregaId = null, detalle = null }) => {
+    const con = typeof destino?.query === "function" ? destino : createConectionPG(destino);
+    const { rows } = await con.query(q.insertAuditoria, [
       usuarioCod, rolId, accion, modulo, registroId, entregaId, detalle === null ? null : JSON.stringify(detalle),
     ]);
     return rows[0];
