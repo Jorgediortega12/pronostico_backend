@@ -2,6 +2,8 @@ import TurnosService from "./turnos.service.js";
 import TurnosModel from "../models/turnos.model.js";
 import TurnosRegistrosModel from "../models/turnos.registros.model.js";
 import TurnosEntregasModel from "../models/turnos.entregas.model.js";
+import TurnosInformeService from "./turnos.informe.service.js";
+import Logger from "../helpers/logger.js";
 import { MODULOS, moduloPorClave } from "../utils/turnosModulos.js";
 import { tienePermiso, permiteAlcance, construirAlcance } from "../utils/turnosPermisos.js";
 
@@ -9,6 +11,7 @@ const turnos = TurnosService.getInstance();
 const base = TurnosModel.getInstance();
 const registros = TurnosRegistrosModel.getInstance();
 const entregas = TurnosEntregasModel.getInstance();
+const informe = TurnosInformeService.getInstance();
 
 const errorHttp = (statusCode, message, extra = {}) => Object.assign(new Error(message), { statusCode }, extra);
 const idONull = (v) => (v == null || v === "" || Number(v) === 0 ? null : Number(v));
@@ -77,6 +80,17 @@ export default class TurnosEntregasService {
       });
     }
 
+    // Como en el original, quien decide sobre el informe lo genera ANTES de entregar: sale con las tareas que aún están a su cargo.
+    // Si no se puede generar, la transferencia sigue su curso (el informe no es condición para entregar el turno).
+    let informePrevio = null;
+    if (tienePermiso(usuario.rol_id, "informe.generar")) {
+      try {
+        informePrevio = await informe.generar(session, usuarioCod, { zona_id: zonaId, receptores: destinatarios }, ahora);
+      } catch (err) {
+        Logger.error(`[turnos.transferir] no se pudo generar el informe diario: ${err.message}`);
+      }
+    }
+
     const resultado = await base.transaccion(session, async (con) => {
       const creadas = [];
       for (const dest of destinatarios) {
@@ -96,7 +110,16 @@ export default class TurnosEntregasService {
       }
       return creadas;
     });
-    return { total: lista.length, entregas: resultado };
+
+    let informeGuardado = null;
+    if (informePrevio) {
+      try {
+        informeGuardado = await informe.guardar(session, usuarioCod, informePrevio.buffer, ahora);
+      } catch (err) {
+        Logger.error(`[turnos.transferir] no se pudo guardar el informe diario: ${err.message}`);
+      }
+    }
+    return { total: lista.length, entregas: resultado, informe: informeGuardado };
   };
 
   // ── internos ──────────────────────────────────────────────────────────────────────────────────────────────────────

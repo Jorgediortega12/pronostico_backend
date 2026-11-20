@@ -87,10 +87,12 @@ const parametros = () => {
   return { params, p };
 };
 
-export const misTareas = (m, zonaId, usuarioCod) => {
+/** opciones: { soloInforme: solo las marcadas para el informe diario, ascendente: del más antiguo al más reciente }. */
+export const misTareas = (m, zonaId, usuarioCod, { soloInforme = false, ascendente = false } = {}) => {
   const { params, p } = parametros();
-  const donde = `WHERE r.estado = 1 AND ${condicionZona(zonaId, p)} AND ${condicionMias(usuarioCod, p)}`;
-  const orden = m.fechaInicio ? `r.${m.fechaInicio} DESC NULLS LAST, r.id DESC` : "r.id DESC";
+  const donde = `WHERE r.estado = 1 AND ${condicionZona(zonaId, p)} AND ${condicionMias(usuarioCod, p)}${soloInforme ? " AND r.informediario = 1" : ""}`;
+  const sentido = ascendente ? "ASC" : "DESC";
+  const orden = m.fechaInicio ? `r.${m.fechaInicio} ${sentido} NULLS LAST, r.id ${sentido}` : `r.id ${sentido}`;
   return { sql: `${seleccion(m)} ${desdeYJoins(m)} ${donde} ORDER BY ${orden} LIMIT 500`, params };
 };
 

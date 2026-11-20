@@ -1,6 +1,7 @@
 import TurnosService from "../../../../../../../services/turnos.service.js";
 import TurnosRegistrosService from "../../../../../../../services/turnos.registros.service.js";
 import TurnosEntregasService from "../../../../../../../services/turnos.entregas.service.js";
+import TurnosInformeService from "../../../../../../../services/turnos.informe.service.js";
 import Logger from "../../../../../../../helpers/logger.js";
 import { SuccessResponse, InternalError, responseError } from "../../../../../../../helpers/api.response.js";
 
@@ -165,5 +166,48 @@ export const transferir = async (req, res) => {
     return SuccessResponse(res, await entregas.transferir(req.user.session, usuario(req), req.body), "Turno transferido");
   } catch (err) {
     return errorRegistro(res, err, "turnos.transferir");
+  }
+};
+
+// ── Informe diario (Excel) ─────────────────────────────────────────────────────────────────────────────────────────────
+const informe = TurnosInformeService.getInstance();
+const TIPO_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+const enviarExcel = (res, { buffer, nombre }) => {
+  res.setHeader("Content-Type", TIPO_XLSX);
+  res.setHeader("Content-Disposition", `attachment; filename="${nombre}"`);
+  res.setHeader("Access-Control-Expose-Headers", "Content-Disposition");
+  return res.status(200).send(buffer);
+};
+
+export const descargarInforme = async (req, res) => {
+  try {
+    return enviarExcel(res, await informe.generar(req.user.session, usuario(req), { zona_id: req.query.zona_id }));
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.informe.generar");
+  }
+};
+
+export const marcarInforme = async (req, res) => {
+  try {
+    return SuccessResponse(res, await informe.marcar(req.user.session, usuario(req), req.body), "Marcas del informe diario actualizadas");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.informe.marcar");
+  }
+};
+
+export const historicoInformes = async (req, res) => {
+  try {
+    return SuccessResponse(res, await informe.historico(req.user.session, usuario(req)), "Informes diarios guardados");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.informe.historico");
+  }
+};
+
+export const descargarInformeGuardado = async (req, res) => {
+  try {
+    return enviarExcel(res, await informe.abrir(req.user.session, usuario(req), req.params.id));
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.informe.abrir");
   }
 };

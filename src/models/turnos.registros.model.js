@@ -49,8 +49,8 @@ export default class TurnosRegistrosModel {
 
   catalogo = async (session, clave) => (await createConectionPG(session).query(q.catalogo(clave))).rows;
 
-  misTareas = async (session, modulo, zonaId, usuarioCod) => {
-    const { sql, params } = q.misTareas(modulo, zonaId, usuarioCod);
+  misTareas = async (session, modulo, zonaId, usuarioCod, opciones = {}) => {
+    const { sql, params } = q.misTareas(modulo, zonaId, usuarioCod, opciones);
     return (await createConectionPG(session).query(sql, params)).rows;
   };
 

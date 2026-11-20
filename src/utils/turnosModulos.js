@@ -12,6 +12,8 @@
 //     { fuente: "parametros", tipo: "Prioridad" }      parámetros activos de ese tipo (valor = valor, etiqueta = nombre)
 //     { fuente: "parametros", tipo: "Prioridad", dependiente: true }   las del tipo "Prioridad<n>", según el valor de `dependeDe`
 //   dependeDe: clave del campo del que depende esta selección (al cambiar aquel, este se limpia).
+//   informe: cómo sale el módulo en el Informe diario (Excel): orden, bloque (y subtitulo si comparte bloque), columnas en orden
+//     (una clave de campo o "estado"), cabeceras que cambian de nombre y agruparPor (una tabla por región o por sección).
 
 export const CATALOGOS = Object.freeze({
   ciudad_evento: { tabla: '"SphaerAI_turnos_ciudad_evento"', etiqueta: "nombre" },
@@ -37,6 +39,7 @@ export const MODULOS = Object.freeze({
     tabla: '"SphaerAI_turnos_eventos"',
     titulo: "Eventos",
     singular: "Evento",
+    informe: { orden: 2, bloque: "EVENTOS (SDL - STR)", agruparPor: { campo: "ciudad_evento_id", fuente: "regiones" }, columnas: ["incidencia", "subestacion", "circuito", "elemento", "fechainicio", "fechafin", "estado", "observaciones"] },
     campos: [
       REGION,
       { clave: "incidencia", etiqueta: "Incidencia", tipo: "entero", requerido: true, lista: true },
@@ -55,6 +58,7 @@ export const MODULOS = Object.freeze({
     tabla: '"SphaerAI_turnos_transferencias"',
     titulo: "Transferencias de zona",
     singular: "Transferencia",
+    informe: { orden: 1, bloque: "TRANSFERENCIAS DE CARGA", agruparPor: { campo: "origenregistro", fuente: "secciones", titulo: "TRANSFERENCIAS" }, columnas: ["circuitoa", "cargatransferidamva", "porcentage", "circuitob", "fecha_inicio", "fecha_final", "estado", "motivo"], cabeceras: { cargatransferidamva: "MW" } },
     estados: { 1: "VIGENTE", 2: "FINALIZADA" },
     fechaInicio: "fecha_inicio",
     fechaFin: "fecha_final",
@@ -75,6 +79,7 @@ export const MODULOS = Object.freeze({
     tabla: '"SphaerAI_turnos_rtu_perturbadas"',
     titulo: "RTU perturbadas",
     singular: "RTU perturbada",
+    informe: { orden: 3, bloque: "RTU PERTURBADAS", columnas: ["subestacion", "equipo", "fechainicio", "fechafin", "estado", "observaciones"] },
     campos: [texto("subestacion", "Subestación", 50, { sugerencias: true }), texto("equipo", "Equipo", 100), FECHA_INICIAL, FECHA_FINAL, OBSERVACIONES],
   }),
 
@@ -83,6 +88,7 @@ export const MODULOS = Object.freeze({
     tabla: '"SphaerAI_turnos_sobrecargas"',
     titulo: "Sobrecargas de transformadores y circuitos",
     singular: "Sobrecarga",
+    informe: { orden: 4, bloque: "GESTIÓN Y SUPERVISIÓN DE SUBESTACIONES", subtitulo: "SOBRECARGAS TRANSFORMADORES Y CIRCUITOS", columnas: ["subestacion", "elemento", "fechainicio", "fechafin", "limite_actual", "limite_referencia", "ciudad_evento_id", "observaciones"] },
     campos: [
       texto("subestacion", "Subestación", 50, { sugerencias: true }),
       texto("elemento", "Elemento", 50),
@@ -100,6 +106,7 @@ export const MODULOS = Object.freeze({
     tabla: '"SphaerAI_turnos_actuaciones"',
     titulo: "Actuación de esquemas",
     singular: "Actuación",
+    informe: { orden: 5, bloque: "GESTIÓN Y SUPERVISIÓN DE SUBESTACIONES", subtitulo: "ACTUACIÓN DE ESQUEMAS", columnas: ["elemento", "carga", "mw", "etapa", "fechainicio", "fechafin", "ciudad_evento_id", "observaciones"] },
     campos: [
       texto("elemento", "Elemento", 50),
       { clave: "carga", etiqueta: "Carga deslastrada", tipo: "entero", requerido: true, lista: true },
@@ -118,6 +125,7 @@ export const MODULOS = Object.freeze({
     tabla: '"SphaerAI_turnos_alarmas_activas"',
     titulo: "Alarmas activas más representativas",
     singular: "Alarma activa",
+    informe: { orden: 6, bloque: "GESTIÓN Y SUPERVISIÓN DE SUBESTACIONES", subtitulo: "ALARMAS ACTIVAS MÁS REPRESENTATIVAS", columnas: ["subestacion", "elemento", "prioridad", "tipo_alarma", "fechainicio", "fechafin", "ciudad_evento_id", "observaciones"] },
     campos: [
       texto("subestacion", "Subestación", 500, { sugerencias: true }),
       texto("elemento", "Elemento", 500),
@@ -135,6 +143,7 @@ export const MODULOS = Object.freeze({
     tabla: '"SphaerAI_turnos_fallos_sistemas"',
     titulo: "Fallos en sistemas corporativos",
     singular: "Fallo en sistema corporativo",
+    informe: { orden: 7, bloque: "GESTIÓN Y SUPERVISIÓN DE SUBESTACIONES", subtitulo: "FALLO EN SISTEMAS CORPORATIVOS", columnas: ["tipo_programa", "fallo", "fechainicio", "fechafin", "observaciones"] },
     campos: [texto("tipo_programa", "Tipo de programa", 500, { sugerencias: true }), texto("fallo", "Fallo", 500), FECHA_INICIAL, FECHA_FINAL, OBSERVACIONES],
   }),
 
@@ -143,6 +152,7 @@ export const MODULOS = Object.freeze({
     tabla: '"SphaerAI_turnos_personal_scd"',
     titulo: "Personal en subestaciones sin consignación",
     singular: "Registro de personal",
+    informe: { orden: 8, bloque: "GESTIÓN Y SUPERVISIÓN DE SUBESTACIONES", subtitulo: "PERSONAL EN SUBESTACIÓN SIN CONSIGNACIÓN", columnas: ["subestacion", "nombre", "turno", "fechainicio", "fechafin", "ciudad_evento_id", "observaciones"] },
     campos: [
       texto("subestacion", "Subestación", 500, { sugerencias: true }),
       texto("nombre", "Nombre", 500),
@@ -169,6 +179,7 @@ export const MODULOS = Object.freeze({
     tabla: '"SphaerAI_turnos_hechos_relevantes"',
     titulo: "Hechos relevantes STR y STN",
     singular: "Hecho relevante",
+    informe: { orden: 9, bloque: "HECHOS RELEVANTES STR Y STN", columnas: ["subestacion", "elemento", "fechainicio", "fechafin", "ciudad_evento_id", "observaciones"] },
     campos: [texto("subestacion", "Subestación", 100, { sugerencias: true }), texto("elemento", "Elemento", 100), REGION, FECHA_INICIAL, FECHA_FINAL, OBSERVACIONES],
   }),
 
@@ -177,6 +188,7 @@ export const MODULOS = Object.freeze({
     tabla: '"SphaerAI_turnos_coordinacion_oms"',
     titulo: "Coordinación OMS",
     singular: "Coordinación OMS",
+    informe: { orden: 10, bloque: "COORDINACIÓN OMS", columnas: ["subestacion", "elemento", "descargo", "fechainicio", "fechafin", "ciudad_evento_id", "observaciones"] },
     campos: [
       texto("subestacion", "Subestación", 50, { sugerencias: true }),
       texto("elemento", "Elemento", 50),

@@ -26,7 +26,7 @@ const entre = (n, min, max, defecto) => (Number.isInteger(n) ? Math.min(Math.max
 const FECHA_DIA = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Como CapitalizeFirstLetter del original: "BOLIVAR" -> "Bolivar" (así se guarda la sección de origen de una transferencia). */
-const capitalizar = (t) => {
+export const capitalizar = (t) => {
   const s = String(t ?? "").trim();
   return s.length <= 1 ? s.toUpperCase() : s[0].toUpperCase() + s.slice(1).toLowerCase();
 };
@@ -35,7 +35,7 @@ const capitalizar = (t) => {
  * Copia de la definición con las listas que dependen de la base de la empresa ya resueltas (secciones, parámetros).
  * Los módulos sin esas listas se devuelven tal cual.
  */
-const conOpciones = async (session, m) => {
+export const conOpciones = async (session, m) => {
   if (!m.campos.some((c) => c.opcionesDe)) return m;
   const gruposParametros = new Map();
   const parametros = async (tipo) => {

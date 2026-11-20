@@ -32,5 +32,11 @@ export default function () {
   // Transferir turno: quién puede recibir en la zona y confirmación de la entrega (puede repartirse entre varias personas).
   router.get("/transferir/destinatarios", controllers.destinatarios);
   router.post("/transferir", controllers.transferir);
+
+  // Informe diario (Excel): descarga cuando se quiera, marcas de qué tareas entran y los informes guardados al transferir el turno.
+  router.get("/informe-diario", controllers.descargarInforme);
+  router.post("/informe-diario/marcas", controllers.marcarInforme);
+  router.get("/informes", controllers.historicoInformes);
+  router.get("/informes/:id/descargar", controllers.descargarInformeGuardado);
   return router;
 }
