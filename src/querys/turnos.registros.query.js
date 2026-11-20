@@ -20,7 +20,7 @@ const desdeYJoins = (m) => `
 const seleccion = (m) => `
   SELECT r.id, ${camposSelect(m).join(", ")},
          ${catalogos(m).map((c) => `cat_${c.clave}.${CATALOGOS[c.catalogo].etiqueta} AS ${c.clave}__nombre`).join(", ")}${catalogos(m).length ? "," : ""}
-         r.estado, r.informediario, r.revisado, r.zona_id, r.seccion_id, z.nombre AS zona, s.nombre AS seccion,
+         r.estado, r.informediario, r.revisado, r.prioridad_tarea, r.zona_id, r.seccion_id, z.nombre AS zona, s.nombre AS seccion,
          r.turnocrear, r.turnofinalizar,
          r.usuariocrear_id, ${NOMBRE_PERSONA("uc")} AS creador,
          r.usuariofinaliza_id, ${NOMBRE_PERSONA("uf")} AS finalizador,

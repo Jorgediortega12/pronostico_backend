@@ -1,5 +1,6 @@
 import TurnosService from "../../../../../../../services/turnos.service.js";
 import TurnosRegistrosService from "../../../../../../../services/turnos.registros.service.js";
+import TurnosEntregasService from "../../../../../../../services/turnos.entregas.service.js";
 import Logger from "../../../../../../../helpers/logger.js";
 import { SuccessResponse, InternalError, responseError } from "../../../../../../../helpers/api.response.js";
 
@@ -145,5 +146,24 @@ export const revisarRegistro = async (req, res) => {
     return SuccessResponse(res, await registros.revisar(req.user.session, usuario(req), req.params.modulo, req.params.id), "Registro revisado");
   } catch (err) {
     return errorRegistro(res, err, "turnos.registros.revisar");
+  }
+};
+
+// ── Transferir turno ───────────────────────────────────────────────────────────────────────────────────────────────────
+const entregas = TurnosEntregasService.getInstance();
+
+export const destinatarios = async (req, res) => {
+  try {
+    return SuccessResponse(res, { destinatarios: await entregas.destinatarios(req.user.session, usuario(req), req.query) }, "Personas que pueden recibir tareas");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.destinatarios");
+  }
+};
+
+export const transferir = async (req, res) => {
+  try {
+    return SuccessResponse(res, await entregas.transferir(req.user.session, usuario(req), req.body), "Turno transferido");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.transferir");
   }
 };

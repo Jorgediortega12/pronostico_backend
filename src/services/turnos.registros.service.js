@@ -86,6 +86,7 @@ const adaptar = (m, f, rolId) => {
     estado_nombre: m.estados[f.estado] ?? "SIN DATOS",
     informediario: f.informediario === 1,
     revisado: f.revisado,
+    prioridad: f.prioridad_tarea ?? 2, // 1 alta, 2 media, 3 baja
     transferida: f.usuariorecibetur_id != null, // me la entregó otra persona
     por_revisar: f.revisado === null || f.revisado === undefined, // la recibí y aún no la he visto
     zona: f.zona_id == null ? null : { id: f.zona_id, nombre: f.zona },

@@ -28,5 +28,9 @@ export default function () {
   router.get("/mi-turno", controllers.miTurno);
   router.get("/pendientes", controllers.pendientes);
   router.post("/revisadas", controllers.marcarRevisadas);
+
+  // Transferir turno: quién puede recibir en la zona y confirmación de la entrega (puede repartirse entre varias personas).
+  router.get("/transferir/destinatarios", controllers.destinatarios);
+  router.post("/transferir", controllers.transferir);
   return router;
 }
