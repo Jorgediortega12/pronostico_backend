@@ -2,6 +2,7 @@ import TurnosService from "../../../../../../../services/turnos.service.js";
 import TurnosRegistrosService from "../../../../../../../services/turnos.registros.service.js";
 import TurnosEntregasService from "../../../../../../../services/turnos.entregas.service.js";
 import TurnosInformeService from "../../../../../../../services/turnos.informe.service.js";
+import TurnosPerfilService from "../../../../../../../services/turnos.perfil.service.js";
 import Logger from "../../../../../../../helpers/logger.js";
 import { SuccessResponse, InternalError, responseError } from "../../../../../../../helpers/api.response.js";
 
@@ -209,5 +210,52 @@ export const descargarInformeGuardado = async (req, res) => {
     return enviarExcel(res, await informe.abrir(req.user.session, usuario(req), req.params.id));
   } catch (err) {
     return errorRegistro(res, err, "turnos.informe.abrir");
+  }
+};
+
+// ── Perfil (datos de contacto y firma) ─────────────────────────────────────────────────────────────────────────────────
+const perfil = TurnosPerfilService.getInstance();
+
+export const obtenerPerfil = async (req, res) => {
+  try {
+    return SuccessResponse(res, await perfil.obtener(req.user.session, usuario(req)), "Perfil");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.perfil.obtener");
+  }
+};
+
+export const guardarPerfil = async (req, res) => {
+  try {
+    return SuccessResponse(res, await perfil.guardarDatos(req.user.session, usuario(req), req.body), "Perfil actualizado");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.perfil.guardar");
+  }
+};
+
+export const subirFirma = async (req, res) => {
+  try {
+    return SuccessResponse(res, await perfil.subirFirma(req.user.session, usuario(req), req.file), "Firma guardada");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.perfil.subirFirma");
+  }
+};
+
+export const verFirma = async (req, res) => {
+  try {
+    const f = await perfil.leerFirma(req.user.session, usuario(req));
+    res.setHeader("Content-Type", f.mime);
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    return res.status(200).send(f.buffer);
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.perfil.verFirma");
+  }
+};
+
+export const quitarFirma = async (req, res) => {
+  try {
+    return SuccessResponse(res, await perfil.quitarFirma(req.user.session, usuario(req)), "Firma eliminada");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.perfil.quitarFirma");
   }
 };

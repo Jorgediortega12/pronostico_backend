@@ -3,6 +3,8 @@ import { Router } from "express";
 import validator from "../../../../../middleware/validator.js";
 import schema from "./access/schema.js";
 import * as controllers from "./access/index.js";
+import { uploadFirma } from "../../../../../../middleware/uploadFirma.js";
+import { responseError } from "../../../../../../helpers/api.response.js";
 
 const router = Router();
 
@@ -38,5 +40,20 @@ export default function () {
   router.post("/informe-diario/marcas", controllers.marcarInforme);
   router.get("/informes", controllers.historicoInformes);
   router.get("/informes/:id/descargar", controllers.descargarInformeGuardado);
+
+  // Perfil: datos de contacto y firma (la firma sale en el pie del informe diario). La subida valida tipo real y tamaño.
+  router.get("/perfil", controllers.obtenerPerfil);
+  router.put("/perfil", controllers.guardarPerfil);
+  router.get("/perfil/firma", controllers.verFirma);
+  router.post(
+    "/perfil/firma",
+    (req, res, next) =>
+      uploadFirma.single("firma")(req, res, (err) => {
+        if (!err) return next();
+        return responseError(200, err.code === "LIMIT_FILE_SIZE" ? "La firma pesa más de 1 MB." : "No se pudo leer el archivo de la firma.", 400, res);
+      }),
+    controllers.subirFirma,
+  );
+  router.delete("/perfil/firma", controllers.quitarFirma);
   return router;
 }
