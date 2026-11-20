@@ -22,5 +22,11 @@ export default function () {
   router.post("/registros/:modulo/:id/finalizar", controllers.finalizarRegistro);
   router.post("/registros/:modulo/:id/habilitar", controllers.habilitarRegistro);
   router.delete("/registros/:modulo/:id", controllers.anularRegistro);
+  router.post("/registros/:modulo/:id/revisar", controllers.revisarRegistro);
+
+  // Informe de tareas (Mi turno): mis pendientes por módulo, los pendientes de la zona (números del menú) y la revisión de tareas recibidas.
+  router.get("/mi-turno", controllers.miTurno);
+  router.get("/pendientes", controllers.pendientes);
+  router.post("/revisadas", controllers.marcarRevisadas);
   return router;
 }

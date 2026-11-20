@@ -86,6 +86,8 @@ const adaptar = (m, f, rolId) => {
     estado_nombre: m.estados[f.estado] ?? "SIN DATOS",
     informediario: f.informediario === 1,
     revisado: f.revisado,
+    transferida: f.usuariorecibetur_id != null, // me la entregó otra persona
+    por_revisar: f.revisado === null || f.revisado === undefined, // la recibí y aún no la he visto
     zona: f.zona_id == null ? null : { id: f.zona_id, nombre: f.zona },
     seccion: f.seccion_id == null ? null : { id: f.seccion_id, nombre: f.seccion },
     turno_creacion: f.turnocrear,
@@ -309,7 +311,77 @@ export default class TurnosRegistrosService {
     return registros.sugerencias(session, m, c.clave);
   };
 
+  /**
+   * Informe de tareas ("Mi turno"): mis pendientes de la zona, módulo por módulo. Son las que creé y nadie ha recibido
+   * más las que otra persona me transfirió. consulta: { zona_id }.
+   */
+  miTurno = async (session, usuarioCod, consulta = {}) => {
+    const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.ver");
+    const zonaId = this.#zonaConsultada(alcance, consulta);
+    const salida = [];
+    const resumen = { total: 0, transferidas: 0, por_revisar: 0, informe_diario: 0 };
+    for (const m of Object.values(MODULOS)) {
+      const filas = (await registros.misTareas(session, m, zonaId, Number(usuario.usuario_cod))).map((f) => adaptar(m, f, usuario.rol_id));
+      salida.push({ clave: m.clave, total: filas.length, filas });
+      resumen.total += filas.length;
+      resumen.transferidas += filas.filter((f) => f.transferida).length;
+      resumen.por_revisar += filas.filter((f) => f.por_revisar).length;
+      resumen.informe_diario += filas.filter((f) => f.informediario).length;
+    }
+    return { zona_id: zonaId, resumen, modulos: salida };
+  };
+
+  /** Pendientes de la zona por módulo (los números de los menús). consulta: { zona_id }. */
+  pendientes = async (session, usuarioCod, consulta = {}) => {
+    const { alcance } = await this.#base(session, usuarioCod, "registros.ver");
+    const zonaId = this.#zonaConsultada(alcance, consulta);
+    return { zona_id: zonaId, pendientes: await registros.pendientesPorModulo(session, Object.values(MODULOS), zonaId) };
+  };
+
+  /** "Marcar tareas como revisadas": todas mis pendientes sin revisar pasan a revisadas. body: { zona_id }. */
+  marcarRevisadas = async (session, usuarioCod, body = {}) => {
+    const { usuario, alcance } = await this.#base(session, usuarioCod, "tareas.revisar");
+    const zonaId = this.#zonaConsultada(alcance, body);
+    const porModulo = {};
+    const total = await base.transaccion(session, async (con) => {
+      let suma = 0;
+      for (const m of Object.values(MODULOS)) {
+        const n = await registros.revisarMias(con, m, zonaId, Number(usuario.usuario_cod));
+        if (n > 0) porModulo[m.clave] = n;
+        suma += n;
+      }
+      if (suma > 0) {
+        await base.insertAuditoria(con, {
+          usuarioCod: Number(usuario.usuario_cod), rolId: usuario.rol_id, accion: "revision", modulo: null, registroId: null, detalle: { masiva: true, zona_id: zonaId, por_modulo: porModulo },
+        });
+      }
+      return suma;
+    });
+    return { revisadas: total, por_modulo: porModulo };
+  };
+
+  /** Al abrir una tarea recibida por transferencia queda revisada (si nadie la había revisado). Repetirlo no hace nada. */
+  revisar = async (session, usuarioCod, clave, id) => {
+    const m = modulo(clave);
+    const { usuario, alcance } = await this.#base(session, usuarioCod, "tareas.revisar");
+    const idn = idValido(id);
+    await this.#existente(session, m, idn, alcance);
+    await base.transaccion(session, async (con) => {
+      if (await registros.revisarUna(con, m, idn, Number(usuario.usuario_cod))) {
+        await base.insertAuditoria(con, { usuarioCod: Number(usuario.usuario_cod), rolId: usuario.rol_id, accion: "revision", modulo: m.clave, registroId: idn, detalle: {} });
+      }
+    });
+    return this.obtener(session, usuarioCod, clave, idn);
+  };
+
   // ── internos ──────────────────────────────────────────────────────────────────────────────────────────────────────
+  /** La zona pedida (null = sin asignar) debe estar en el alcance de la persona. */
+  #zonaConsultada = (alcance, origen) => {
+    const zonaId = idONull(origen.zona_id);
+    if (!permiteAlcance(alcance, zonaId, null)) throw errorHttp(403, "No puedes ver registros de esa zona.");
+    return zonaId;
+  };
+
   #base = async (session, usuarioCod, permiso) => {
     const ctx = await turnos.baseDeUsuario(session, usuarioCod);
     if (permiso && !tienePermiso(ctx.usuario.rol_id, permiso)) throw errorHttp(403, "No tienes permiso para esta acción.");

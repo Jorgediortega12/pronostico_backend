@@ -69,6 +69,54 @@ export const listar = (m, f) => {
   return { sqlFilas, params, sqlConteo, paramsConteo };
 };
 
+/** Condición de zona (la del turno más los registros sin zona; null = solo los sin zona). `p` agrega un parámetro y devuelve su marcador. */
+const condicionZona = (zonaId, p) => (zonaId === null ? "r.zona_id IS NULL" : `(r.zona_id = ${p(zonaId)} OR r.zona_id IS NULL)`);
+
+/** "Mis tareas": pendientes de la zona que creé y nadie ha recibido, o que me transfirieron (Informe de tareas del original). */
+const condicionMias = (usuarioCod, p) => {
+  const yo = p(usuarioCod);
+  return `((r.usuariocrear_id = ${yo} AND r.usuariorecibetur_id IS NULL) OR r.usuariorecibetur_id = ${yo})`;
+};
+
+const parametros = () => {
+  const params = [];
+  const p = (v) => {
+    params.push(v);
+    return `$${params.length}`;
+  };
+  return { params, p };
+};
+
+export const misTareas = (m, zonaId, usuarioCod) => {
+  const { params, p } = parametros();
+  const donde = `WHERE r.estado = 1 AND ${condicionZona(zonaId, p)} AND ${condicionMias(usuarioCod, p)}`;
+  const orden = m.fechaInicio ? `r.${m.fechaInicio} DESC NULLS LAST, r.id DESC` : "r.id DESC";
+  return { sql: `${seleccion(m)} ${desdeYJoins(m)} ${donde} ORDER BY ${orden} LIMIT 500`, params };
+};
+
+/** Pendientes de la zona por módulo (los números de los menús). Una sola consulta para todos los módulos. */
+export const pendientesPorModulo = (modulos, zonaId) => {
+  const { params, p } = parametros();
+  const partes = modulos.map((m) => `SELECT '${m.clave}' AS modulo, count(*)::int AS n FROM ${m.tabla} r WHERE r.estado = 1 AND ${condicionZona(zonaId, p)}`);
+  return { sql: partes.join(" UNION ALL "), params };
+};
+
+/** Marca como revisada una tarea que nadie ha revisado todavía (como ActualizarRevisarTarea del original). */
+export const revisarUna = (m) => `
+  UPDATE ${m.tabla} SET revisado = 1, usuariorevisado_id = $1
+   WHERE id = $2 AND revisado IS NULL AND usuariorevisado_id IS NULL AND estado = 1 RETURNING id`;
+
+/** Marca como revisadas todas mis tareas pendientes sin revisar ("Marcar tareas como revisadas"). */
+export const revisarMias = (m, zonaId, usuarioCod) => {
+  const { params, p } = parametros();
+  const yo = p(usuarioCod);
+  const sql = `
+    UPDATE ${m.tabla} r SET revisado = 1, usuariorevisado_id = ${yo}
+     WHERE r.estado = 1 AND r.revisado IS NULL AND ${condicionZona(zonaId, p)}
+       AND ((r.usuariocrear_id = ${yo} AND r.usuariorecibetur_id IS NULL) OR r.usuariorecibetur_id = ${yo}) RETURNING r.id`;
+  return { sql, params };
+};
+
 export const obtener = (m) => `${seleccion(m)} ${desdeYJoins(m)} WHERE r.id = $1`;
 
 /** Alta. columnas: { columna: valor } (ya validadas); fechacrearinicial siempre se fija aquí. */

@@ -49,6 +49,26 @@ export default class TurnosRegistrosModel {
 
   catalogo = async (session, clave) => (await createConectionPG(session).query(q.catalogo(clave))).rows;
 
+  misTareas = async (session, modulo, zonaId, usuarioCod) => {
+    const { sql, params } = q.misTareas(modulo, zonaId, usuarioCod);
+    return (await createConectionPG(session).query(sql, params)).rows;
+  };
+
+  /** { clave: cantidad } de pendientes de la zona. */
+  pendientesPorModulo = async (session, modulos, zonaId) => {
+    const { sql, params } = q.pendientesPorModulo(modulos, zonaId);
+    const { rows } = await createConectionPG(session).query(sql, params);
+    return Object.fromEntries(rows.map((r) => [r.modulo, r.n]));
+  };
+
+  revisarUna = async (destino, modulo, id, usuarioCod) => (await conexion(destino).query(q.revisarUna(modulo), [usuarioCod, id])).rowCount === 1;
+
+  /** Cantidad de tareas que pasaron a revisadas. */
+  revisarMias = async (destino, modulo, zonaId, usuarioCod) => {
+    const { sql, params } = q.revisarMias(modulo, zonaId, usuarioCod);
+    return (await conexion(destino).query(sql, params)).rowCount;
+  };
+
   secciones = async (session) => (await createConectionPG(session).query(q.secciones())).rows;
 
   parametrosDeTipo = async (session, tipo) => (await createConectionPG(session).query(q.parametrosDeTipo(), [tipo])).rows;

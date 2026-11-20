@@ -114,3 +114,36 @@ export const sugerenciasRegistro = async (req, res) => {
     return errorRegistro(res, err, "turnos.registros.sugerencias");
   }
 };
+
+// ── Informe de tareas ("Mi turno") ─────────────────────────────────────────────────────────────────────────────────────
+export const miTurno = async (req, res) => {
+  try {
+    return SuccessResponse(res, await registros.miTurno(req.user.session, usuario(req), req.query), "Informe de tareas");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.miTurno");
+  }
+};
+
+export const pendientes = async (req, res) => {
+  try {
+    return SuccessResponse(res, await registros.pendientes(req.user.session, usuario(req), req.query), "Pendientes por módulo");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.pendientes");
+  }
+};
+
+export const marcarRevisadas = async (req, res) => {
+  try {
+    return SuccessResponse(res, await registros.marcarRevisadas(req.user.session, usuario(req), req.body), "Tareas marcadas como revisadas");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.marcarRevisadas");
+  }
+};
+
+export const revisarRegistro = async (req, res) => {
+  try {
+    return SuccessResponse(res, await registros.revisar(req.user.session, usuario(req), req.params.modulo, req.params.id), "Registro revisado");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.registros.revisar");
+  }
+};
