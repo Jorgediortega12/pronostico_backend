@@ -72,6 +72,22 @@ export const turnoVigente = (turnos, fecha = new Date()) => {
   );
 };
 
+/**
+ * Instante en que termina el turno que se inicia en `ahora` (hora de Colombia, UTC-5 todo el año).
+ * El fin es la próxima vez que el reloj marca `hora_fin`: AMANECIDA iniciada a las 23:00 termina a las 06:00 del día siguiente;
+ * iniciada a las 03:00 termina a las 06:00 de ese mismo día. Una vez por turno: la selección de zona/sección/turno vence aquí.
+ */
+export const finDelTurno = (turno, ahora = new Date()) => {
+  const DESFASE_MS = -5 * 3600 * 1000;
+  const DIA_MS = 86400000;
+  const local = ahora.getTime() + DESFASE_MS; // reloj de pared de Colombia expresado como si fuera UTC
+  const inicioDia = Math.floor(local / DIA_MS) * DIA_MS;
+  const minAhora = Math.floor((local - inicioDia) / 60000);
+  const finMin = aMinutos(turno.hora_fin);
+  const dias = finMin > minAhora ? 0 : 1;
+  return new Date(inicioDia + dias * DIA_MS + finMin * 60000 - DESFASE_MS);
+};
+
 // ── Alcance por zona y sección ────────────────────────────────────────────────────────────────────────────────────────
 /**
  * zonas: [{id, nombre, secciones: [{id, nombre}]}] activas. asignaciones: [{zona_id, seccion_id}] activas del usuario.

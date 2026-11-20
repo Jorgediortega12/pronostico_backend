@@ -29,6 +29,13 @@ export default class TurnosModel {
     }));
   };
 
+  insertAuditoria = async (session, { usuarioCod, rolId, accion, modulo = null, registroId = null, entregaId = null, detalle = null }) => {
+    const { rows } = await createConectionPG(session).query(q.insertAuditoria, [
+      usuarioCod, rolId, accion, modulo, registroId, entregaId, detalle === null ? null : JSON.stringify(detalle),
+    ]);
+    return rows[0];
+  };
+
   getTurnos = async (session) => {
     const { rows } = await createConectionPG(session).query(q.getTurnos);
     return rows;

@@ -26,3 +26,10 @@ export const getTurnos = `
   FROM "SphaerAI_turnos_turno"
   ORDER BY hora_inicio
 `;
+
+// Auditoría del módulo (Auditoría COR). acciones: inicio_turno, creacion, edicion, transferencia, ...
+export const insertAuditoria = `
+  INSERT INTO "SphaerAI_turnos_auditoria" (usuario_cod, rol_id, accion, modulo, registro_id, entrega_id, detalle)
+  VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+  RETURNING id, fecha
+`;

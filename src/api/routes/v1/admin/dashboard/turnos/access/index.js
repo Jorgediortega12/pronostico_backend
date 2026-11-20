@@ -18,3 +18,12 @@ export const contexto = async (req, res) => {
     return handleError(res, err, "turnos.contexto");
   }
 };
+
+export const iniciarTurno = async (req, res) => {
+  try {
+    const data = await service.iniciarTurno(req.user.session, req.user.userId ?? null, req.body);
+    return SuccessResponse(res, data, "Turno iniciado");
+  } catch (err) {
+    return handleError(res, err, "turnos.iniciar");
+  }
+};

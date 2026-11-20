@@ -1,7 +1,7 @@
 // Pruebas de las reglas puras del módulo "Entrega de turnos". Ejecutar: npm run test:turnos
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ROL, PERMISOS, tienePermiso, permisosDeRol, turnoVigente, construirAlcance, permiteAlcance } from "./turnosPermisos.js";
+import { ROL, PERMISOS, tienePermiso, permisosDeRol, turnoVigente, construirAlcance, permiteAlcance, finDelTurno } from "./turnosPermisos.js";
 
 const TURNOS = [
   { id: 1, nombre: "AMANECIDA", hora_inicio: "22:00:00", hora_fin: "06:00:00" },
@@ -92,4 +92,29 @@ test("una asignación con sección vacía abarca toda la zona", () => {
 test("una sección que no pertenece a la zona indicada se rechaza", () => {
   const a = construirAlcance({ asignaciones: [], zonas: ZONAS });
   assert.equal(permiteAlcance(a, 2, 6), false);
+});
+
+// ── Fin del turno (la selección de zona/sección/turno vence aquí: "una vez por turno") ──────────────────────────────────
+const [AMANECIDA, MANANA, TARDE] = TURNOS.map((t) => t);
+const fin = (turno, hora) => finDelTurno(turno, bogota(hora)).toISOString();
+
+test("un turno iniciado a media jornada termina a su hora de fin de ese mismo día (hora de Colombia)", () => {
+  assert.equal(fin(TARDE, "15:00"), "2026-11-20T03:00:00.000Z"); // 22:00 en Bogotá = 03:00Z del día siguiente
+  assert.equal(fin(MANANA, "07:30"), "2026-11-19T19:00:00.000Z"); // 14:00 en Bogotá
+});
+
+test("AMANECIDA cruza la medianoche: iniciada a las 23:00 termina a las 06:00 del día siguiente", () => {
+  assert.equal(fin(AMANECIDA, "23:00"), "2026-11-20T11:00:00.000Z"); // 06:00 del 20-nov en Bogotá
+});
+
+test("AMANECIDA iniciada de madrugada (03:00) termina a las 06:00 de ese mismo día", () => {
+  assert.equal(fin(AMANECIDA, "03:00"), "2026-11-19T11:00:00.000Z"); // 06:00 del 19-nov en Bogotá
+});
+
+test("iniciar justo a la hora de fin vence al día siguiente, no de inmediato", () => {
+  assert.equal(fin(TARDE, "22:00"), "2026-11-21T03:00:00.000Z");
+});
+
+test("el fin no depende de la zona horaria del servidor", () => {
+  assert.equal(finDelTurno(TARDE, new Date("2026-11-19T20:00:00Z")).toISOString(), "2026-11-20T03:00:00.000Z"); // 15:00 Bogotá
 });

@@ -83,6 +83,46 @@ await caso("un usuario de SphaerAI que no está en el módulo recibe 403", async
 await caso("un usuario inactivo (estado Off) recibe 403 aunque tenga perfil de turnos", async () => { const r = await pasar(null, Number(inactivo)); assert.equal(r.res.code, 403); });
 await caso("sin usuario en el token recibe 401", async () => { const r = await pasar(null, null); assert.equal(r.res.code, 401); });
 
+console.log("\nInicio de turno (POST /iniciar)");
+const AHORA = new Date("2026-11-19T15:00:00-05:00");
+const zonaSec = (await q(`SELECT z.id AS zona, MIN(s.id) AS seccion FROM "SphaerAI_turnos_zona" z JOIN "SphaerAI_turnos_seccion" s ON s.zona_id=z.id WHERE z.estado=1 AND s.estado=1 GROUP BY z.id ORDER BY z.id LIMIT 1`))[0];
+const turnoTarde = (await q(`SELECT id AS cod FROM "SphaerAI_turnos_turno" WHERE nombre='TARDE'`))[0].cod;
+const auditorias = async (cod) => Number((await q(`SELECT count(*)::int AS cod FROM "SphaerAI_turnos_auditoria" WHERE accion='inicio_turno' AND usuario_cod=${Number(cod)}`))[0].cod);
+const rechaza = async (nombre, userId, datos, codigo) => caso(nombre, async () => {
+  await assert.rejects(() => service.iniciarTurno(S, Number(userId), datos, AHORA), (err) => err.statusCode === codigo);
+});
+await caso("rol 1 inicia el turno TARDE: devuelve la selección y cuándo vence (22:00 de Colombia)", async () => {
+  const antes = await auditorias(rol1);
+  const r = await service.iniciarTurno(S, Number(rol1), { zona_id: zonaSec.zona, seccion_id: zonaSec.seccion, turno_id: Number(turnoTarde) }, AHORA);
+  assert.equal(r.zona_id, zonaSec.zona);
+  assert.equal(r.seccion_id, zonaSec.seccion);
+  assert.equal(r.turno.nombre, "TARDE");
+  assert.equal(r.vence_en, "2026-11-20T03:00:00.000Z");
+  assert.equal(await auditorias(rol1), antes + 1);
+});
+await caso("la auditoría guarda quién, con qué rol y qué eligió", async () => {
+  const f = (await q(`SELECT rol_id, detalle FROM "SphaerAI_turnos_auditoria" WHERE accion='inicio_turno' AND usuario_cod=${Number(rol1)} ORDER BY id DESC LIMIT 1`))[0];
+  assert.equal(f.rol_id, 1);
+  assert.equal(f.detalle.turno, "TARDE");
+  assert.equal(f.detalle.vence_en, "2026-11-20T03:00:00.000Z");
+});
+await rechaza("un usuario con asignación no puede iniciar en una sección que no tiene asignada (403)", conAsig, { zona_id: 2, seccion_id: 4, turno_id: Number(turnoTarde) }, 403);
+await caso("un usuario con asignación sí puede iniciar en la suya", async () => {
+  const r = await service.iniciarTurno(S, Number(conAsig), { zona_id: 2, seccion_id: 3, turno_id: Number(turnoTarde) }, AHORA);
+  assert.equal(r.seccion_id, 3);
+});
+await rechaza("un turno que no existe se rechaza (400)", rol1, { zona_id: zonaSec.zona, seccion_id: zonaSec.seccion, turno_id: 9999 }, 400);
+await rechaza("una zona con secciones exige elegir la sección (400)", rol1, { zona_id: zonaSec.zona, seccion_id: null, turno_id: Number(turnoTarde) }, 400);
+await rechaza("una sección que no pertenece a la zona se rechaza (403)", rol1, { zona_id: zonaSec.zona, seccion_id: 99999, turno_id: Number(turnoTarde) }, 403);
+await caso("quien no tiene restricción puede iniciar «sin asignar» (zona y sección 0 o vacías)", async () => {
+  const r = await service.iniciarTurno(S, Number(rol1), { zona_id: 0, seccion_id: 0, turno_id: Number(turnoTarde) }, AHORA);
+  assert.equal(r.zona_id, null);
+  assert.equal(r.seccion_id, null);
+});
+await rechaza("quien tiene restricción NO puede iniciar «sin asignar» (403)", conAsig, { zona_id: null, seccion_id: null, turno_id: Number(turnoTarde) }, 403);
+await rechaza("un usuario sin rol de turnos no puede iniciar turno (403)", ajeno, { zona_id: zonaSec.zona, seccion_id: zonaSec.seccion, turno_id: Number(turnoTarde) }, 403);
+await rechaza("un usuario inactivo no puede iniciar turno (403)", inactivo, { zona_id: zonaSec.zona, seccion_id: zonaSec.seccion, turno_id: Number(turnoTarde) }, 403);
+
 if (e.TURNOS_PGDATABASE_SIN_PAQUETE) {
   console.log("\nEmpresa sin el paquete instalado");
   await caso("responde 404 con mensaje claro (no 500)", async () => {

@@ -1,5 +1,5 @@
 import TurnosModel from "../models/turnos.model.js";
-import { NOMBRE_ROL, permisosDeRol, tienePermiso, turnoVigente, construirAlcance, minutosEnBogota } from "../utils/turnosPermisos.js";
+import { NOMBRE_ROL, permisosDeRol, tienePermiso, turnoVigente, construirAlcance, permiteAlcance, finDelTurno, minutosEnBogota } from "../utils/turnosPermisos.js";
 
 const model = TurnosModel.getInstance();
 
@@ -39,6 +39,47 @@ export default class TurnosService {
     const usuario = await this.usuarioModulo(session, usuarioCod);
     if (permiso && !tienePermiso(usuario.rol_id, permiso)) throw errorHttp(403, "No tienes permiso para esta acción.");
     return usuario;
+  };
+
+  /**
+   * Inicio de turno (una vez por turno): la persona confirma en qué zona, sección y turno va a trabajar.
+   * Se valida contra lo que su rol/asignaciones permiten (no se confía en la pantalla), se registra en la auditoría
+   * y se devuelve cuándo vence (fin de ese turno, hora de Colombia). 0 o vacío = "sin asignar" (NULL), como en el original.
+   */
+  iniciarTurno = async (session, usuarioCod, { zona_id, seccion_id, turno_id }, ahora = new Date()) => {
+    const usuario = await this.usuarioModulo(session, usuarioCod);
+    const [asignaciones, zonas, turnos] = await Promise.all([
+      model.getAsignaciones(session, usuarioCod),
+      model.getZonasConSecciones(session),
+      model.getTurnos(session),
+    ]);
+    const idONull = (v) => (v == null || Number(v) === 0 ? null : Number(v));
+    const zonaId = idONull(zona_id);
+    const seccionId = idONull(seccion_id);
+
+    const turno = turnos.find((t) => t.id === Number(turno_id));
+    if (!turno) throw errorHttp(400, "El turno indicado no existe.");
+
+    const alcance = construirAlcance({ asignaciones, zonas });
+    if (!permiteAlcance(alcance, zonaId, seccionId)) throw errorHttp(403, "No puedes operar en esa zona o sección.");
+    const zona = zonas.find((z) => z.id === zonaId);
+    if (zona && zona.secciones.length > 0 && seccionId === null) throw errorHttp(400, "Elige la sección.");
+
+    const venceEn = finDelTurno(turno, ahora);
+    await model.insertAuditoria(session, {
+      usuarioCod: Number(usuario.usuario_cod),
+      rolId: usuario.rol_id,
+      accion: "inicio_turno",
+      detalle: { zona_id: zonaId, seccion_id: seccionId, turno_id: turno.id, turno: turno.nombre, vence_en: venceEn.toISOString() },
+    });
+    return {
+      zona_id: zonaId,
+      seccion_id: seccionId,
+      turno_id: turno.id,
+      turno: { id: turno.id, nombre: turno.nombre, hora_inicio: turno.hora_inicio, hora_fin: turno.hora_fin },
+      iniciado_en: ahora.toISOString(),
+      vence_en: venceEn.toISOString(),
+    };
   };
 
   /**
