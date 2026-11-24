@@ -12,8 +12,11 @@ export const ETIQUETA_ACCION = Object.freeze({
   permisos: "Cambió quién puede ver y operar la tarea",
 });
 
-/** Acciones que cuentan como «modificar» la tarea (para «modificado por X hace N min»). */
-export const ACCIONES_QUE_MODIFICAN = Object.freeze(["creacion", "edicion", "finalizacion", "anulacion", "habilitacion", "permisos"]);
+/**
+ * Acciones que cuentan como «modificar» la tarea (para «modificado por X hace N min»). Cambiar quién tiene acceso no modifica
+ * la tarea: queda en el historial, pero no como «modificado por».
+ */
+export const ACCIONES_QUE_MODIFICAN = Object.freeze(["creacion", "edicion", "finalizacion", "anulacion", "habilitacion"]);
 
 const COLUMNAS_INTERNAS = new Set(["revisado", "usuariorevisado_id"]);
 

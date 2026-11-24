@@ -130,6 +130,7 @@ await caso("el jefe la restringe sin dar permisos: solo la ven él y el Responsa
   assert.equal(await ve(o1, T.id), false, "no aparece en su listado");
   assert.equal(await ve(jefe2, T.id), false, "ni para otro jefe");
   assert.equal(await pendientes(o1), antes - 1, "ni cuenta en los números del menú");
+  assert.equal((await reg.obtener(S, jefe, M, T.id)).modificado, null, "cambiar permisos no cuenta como modificar la tarea");
 });
 await falla("obtenerla da 403 a quien no tiene permiso", () => reg.obtener(S, o1, M, T.id), 403, /No tienes acceso/);
 await falla("editarla también", () => reg.actualizar(S, o1, M, T.id, { campos: campos("MAL") }), 403);
