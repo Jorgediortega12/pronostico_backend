@@ -178,7 +178,11 @@ await caso("tras ese rechazo la configuración sigue completa; una región sin r
 console.log("\nPrioridades y tipos de alarma");
 let prio;
 await caso("crea una prioridad y su tipo de alarma; aparecen como opciones del módulo de alarmas", async () => {
-  const valor = 40 + (Date.parse(new Date().toISOString()) % 50);
+  // Un valor libre: las prioridades de corridas anteriores no se pueden borrar, y un valor al azar acabaría chocando con alguna.
+  const usados = new Set((await q(`SELECT valor FROM "SphaerAI_turnos_parametro" WHERE tipo = 'Prioridad'`)).map((r) => Number(r.valor)));
+  const libres = Array.from({ length: 58 }, (_, i) => 40 + i).filter((v) => !usados.has(v));
+  assert.ok(libres.length > 0, "se agotaron los valores de prueba (40 a 97; el 98 se reserva como «inexistente»): limpiar las prioridades de prueba de la base");
+  const valor = libres[Math.floor(Math.random() * libres.length)];
   let c = await adm.prioridadCrear(S, r1, { nombre: `Prioridad ${TAG}`, valor });
   prio = c.prioridades.find((p) => p.valor === valor);
   assert.ok(prio && prio.tipos.length === 0);

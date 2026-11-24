@@ -3,6 +3,7 @@ import TurnosModel from "../models/turnos.model.js";
 import TurnosRegistrosModel from "../models/turnos.registros.model.js";
 import TurnosEntregasModel from "../models/turnos.entregas.model.js";
 import TurnosColaboracionModel from "../models/turnos.colaboracion.model.js";
+import TurnosNotificaciones from "./turnos.notificaciones.service.js";
 import TurnosInformeService from "./turnos.informe.service.js";
 import Logger from "../helpers/logger.js";
 import { MODULOS, moduloPorClave } from "../utils/turnosModulos.js";
@@ -15,6 +16,7 @@ const base = TurnosModel.getInstance();
 const registros = TurnosRegistrosModel.getInstance();
 const entregas = TurnosEntregasModel.getInstance();
 const colaboracion = TurnosColaboracionModel.getInstance();
+const notificaciones = TurnosNotificaciones.getInstance();
 const informe = TurnosInformeService.getInstance();
 
 const errorHttp = (statusCode, message, extra = {}) => Object.assign(new Error(message), { statusCode }, extra);
@@ -104,6 +106,7 @@ export default class TurnosEntregasService {
       }
     }
 
+    const avisos = []; // para avisar a quien recibe, una vez confirmada la entrega
     const resultado = await base.transaccion(session, async (con) => {
       const creadas = [];
       for (const dest of destinatarios) {
@@ -120,9 +123,12 @@ export default class TurnosEntregasService {
           detalle: { numero, destinatario: dest, zona_id: zonaId, seccion_id: seccionId, turno: turno.nombre, hora: ahora.toISOString(), tareas: tareas.map((t) => ({ modulo: t.modulo, id: t.id })), con_nota: nota !== null },
         });
         creadas.push({ id: Number(entrega.id), numero: entrega.numero, destinatario: { cod: dest, nombre: validos.get(dest).nombre }, total: tareas.length });
+        avisos.push({ destinatario: dest, numero: entrega.numero, tareas: tareas.map((t) => ({ modulo: t.modulo, id: t.id })) });
       }
       return creadas;
     });
+
+    notificaciones.transferencia(session, { actor: usuario, entregas: avisos });
 
     let informeGuardado = null;
     if (informePrevio) {

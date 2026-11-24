@@ -32,10 +32,10 @@ export default class TurnosColaboracionModel {
     return mapa;
   };
 
-  /** Map(id -> { fecha, accion, usuario: { cod, nombre } }) con la última modificación de cada tarea. */
+  /** Map(id -> { id (de la auditoría: es la «versión» de la tarea), fecha, accion, usuario: { cod, nombre } }) con la última modificación de cada tarea. */
   ultimaModificacion = async (destino, modulo, ids, acciones) => {
     if (ids.length === 0) return new Map();
     const filas = await this.filas(destino, q.ultimaModificacion, [modulo, ids, acciones]);
-    return new Map(filas.map((f) => [Number(f.registro_id), { fecha: f.fecha, accion: f.accion, usuario: f.usuario_cod == null ? null : { cod: Number(f.usuario_cod), nombre: f.usuario_nombre } }]));
+    return new Map(filas.map((f) => [Number(f.registro_id), { id: Number(f.id), fecha: f.fecha, accion: f.accion, usuario: f.usuario_cod == null ? null : { cod: Number(f.usuario_cod), nombre: f.usuario_nombre } }]));
   };
 }

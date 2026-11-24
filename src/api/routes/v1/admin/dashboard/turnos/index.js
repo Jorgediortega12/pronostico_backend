@@ -29,6 +29,14 @@ export default function () {
   router.get("/registros/:modulo/:id/historial", controllers.historialTarea);
   router.get("/registros/:modulo/:id/acceso", controllers.accesoTarea);
   router.put("/registros/:modulo/:id/acceso", controllers.accesoTareaGuardar);
+  // Quién está viendo o editando la tarea (la pantalla lo repite cada ~20 s y avisa al salir).
+  router.post("/registros/:modulo/:id/presencia", controllers.presenciaFijar);
+  router.delete("/registros/:modulo/:id/presencia", controllers.presenciaSalir);
+
+  // Tiempo real: flujo de eventos abierto (SSE) y avisos guardados (los que llegaron con la pantalla cerrada también se ven).
+  router.get("/eventos", controllers.eventosEnVivo);
+  router.get("/avisos", controllers.avisosListar);
+  router.post("/avisos/leidos", controllers.avisosLeidos);
 
   // Tareas que otras personas me compartieron, y los equipos que arma un jefe de turno con sus subordinados.
   router.get("/compartidas", controllers.compartidasConmigo);

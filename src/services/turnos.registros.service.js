@@ -2,6 +2,7 @@ import TurnosService from "./turnos.service.js";
 import TurnosModel from "../models/turnos.model.js";
 import TurnosRegistrosModel from "../models/turnos.registros.model.js";
 import TurnosColaboracionModel from "../models/turnos.colaboracion.model.js";
+import TurnosNotificaciones from "./turnos.notificaciones.service.js";
 import { CATALOGOS, ESTADO, MODULOS, definicionPublica, moduloPorClave } from "../utils/turnosModulos.js";
 import { tienePermiso, permiteAlcance } from "../utils/turnosPermisos.js";
 import { PERMISOS_TAREA, esDuenio, permisosEfectivos, puedeCompartir } from "../utils/turnosAcceso.js";
@@ -12,6 +13,7 @@ const turnos = TurnosService.getInstance();
 const base = TurnosModel.getInstance();
 const registros = TurnosRegistrosModel.getInstance();
 const colaboracion = TurnosColaboracionModel.getInstance();
+const notificaciones = TurnosNotificaciones.getInstance();
 
 export const errorHttp = (statusCode, message, extra = {}) => Object.assign(new Error(message), { statusCode }, extra);
 
@@ -110,6 +112,8 @@ const adaptar = (m, f, rolId, extra = {}) => {
     // Cómo me llega la tarea: mis permisos sobre ella y si me la compartieron (no es mía y es restringida).
     acceso: { mis_permisos: PERMISOS_TAREA.filter((p) => ef.has(p)), compartida_conmigo: Boolean(extra.compartidaConmigo) },
     modificado: extra.modificado ?? null, // { fecha, accion, usuario: { cod, nombre } } o null si nadie la ha tocado desde que se creó
+    // Cambia cada vez que alguien modifica la tarea. Quien edita la devuelve al guardar: si ya cambió, hay un conflicto que avisar.
+    version: extra.version ?? 0,
     acciones: {
       editar: abierto && tienePermiso(rolId, "registros.editar") && ef.has("editar"),
       finalizar: abierto && tienePermiso(rolId, "registros.finalizar") && ef.has("finalizar"),
@@ -145,6 +149,7 @@ export const adaptarFilas = async (session, m, filas, usuario) => {
       compartir: puedeCompartir({ rolId: usuario.rol_id, usuarioCod: yo, fila: f, concedidos: a.concedidos }),
       compartidaConmigo: a.restringida && Number(usuario.rol_id) !== 1 && !esDuenio(f, yo),
       modificado,
+      version: ultima?.id ?? 0,
     });
   });
 };
@@ -314,12 +319,21 @@ export default class TurnosRegistrosService {
     }
 
     await base.transaccion(session, async (con) => {
+      await registros.bloquear(con, m, idn);
+      // Si quien edita abrió la tarea y mientras tanto otra persona la cambió, no se pisa en silencio: se avisa (salvo que decida guardar igual).
+      if (body.version !== undefined && body.version !== null && !body.forzar) {
+        const vigente = (await colaboracion.ultimaModificacion(con, m.clave, [idn], ACCIONES_QUE_MODIFICAN)).get(idn);
+        if (Number(vigente?.id ?? 0) !== Number(body.version)) {
+          throw errorHttp(409, "Otra persona modificó esta tarea mientras la editabas. Revisa sus cambios antes de guardar.", { conflicto: true, modificado: vigente ?? null });
+        }
+      }
       const hecho = await registros.actualizar(con, m, idn, columnas);
       if (!hecho) throw errorHttp(409, NO_PENDIENTE);
       await base.insertAuditoria(con, {
-        usuarioCod: Number(usuario.usuario_cod), rolId: usuario.rol_id, accion: "edicion", modulo: m.clave, registroId: idn, detalle: { cambios },
+        usuarioCod: Number(usuario.usuario_cod), rolId: usuario.rol_id, accion: "edicion", modulo: m.clave, registroId: idn, detalle: { cambios, forzado: Boolean(body.forzar) || undefined },
       });
     });
+    notificaciones.tareaCambio(session, { accion: "edicion", m, fila: actual, actor: usuario });
     return this.obtener(session, usuarioCod, clave, idn);
   };
 
@@ -351,6 +365,7 @@ export default class TurnosRegistrosService {
         detalle: { fecha_fin: valores[m.fechaFin], turno: turno.nombre },
       });
     });
+    notificaciones.tareaCambio(session, { accion: "finalizacion", m, fila: actual, actor: usuario });
     return this.obtener(session, usuarioCod, clave, idn);
   };
 
@@ -480,6 +495,7 @@ export default class TurnosRegistrosService {
         usuarioCod: Number(usuario.usuario_cod), rolId: usuario.rol_id, accion, modulo: m.clave, registroId: idn, detalle: { estado_anterior: antes.estado },
       });
     });
+    notificaciones.tareaCambio(session, { accion: accion === "anulacion" ? "anulacion" : "habilitacion", m, fila: antes, actor: usuario });
     // Un registro anulado ya no se consulta (404): se devuelve solo el resultado de la acción.
     return accion === "anulacion" ? { id: idn, estado: ESTADO.ANULADO } : this.obtener(session, usuarioCod, clave, idn);
   };

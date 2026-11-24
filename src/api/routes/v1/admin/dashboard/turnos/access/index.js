@@ -5,6 +5,8 @@ import TurnosInformeService from "../../../../../../../services/turnos.informe.s
 import TurnosPerfilService from "../../../../../../../services/turnos.perfil.service.js";
 import TurnosAdminService from "../../../../../../../services/turnos.admin.service.js";
 import TurnosColaboracionService from "../../../../../../../services/turnos.colaboracion.service.js";
+import TurnosNotificaciones from "../../../../../../../services/turnos.notificaciones.service.js";
+import TurnosTiempoReal from "../../../../../../../services/turnos.tiempoReal.service.js";
 import Logger from "../../../../../../../helpers/logger.js";
 import { SuccessResponse, InternalError, responseError } from "../../../../../../../helpers/api.response.js";
 
@@ -39,6 +41,11 @@ const registros = TurnosRegistrosService.getInstance();
 
 // Los errores de validación llevan el detalle por campo (errores) para que el formulario marque cada uno.
 const errorRegistro = (res, err, accion) => {
+  // Edición en conflicto: otra persona cambió la tarea mientras se editaba. La pantalla ofrece ver sus cambios o guardar de todas formas.
+  if (err.statusCode === 409 && err.conflicto) {
+    Logger.info(`[${accion}] conflicto de edición`);
+    return res.status(409).json({ success: false, message: err.message, code: 409, conflicto: true, modificado: err.modificado ?? null });
+  }
   if (err.statusCode === 400 && err.errores) {
     Logger.info(`[${accion}] validación: ${err.message}`);
     return res.status(400).json({ success: false, message: err.message, errores: err.errores });
@@ -312,3 +319,22 @@ export const accesoTarea = colabora("acceso", "Acceso a la tarea", (s, u, r) => 
 export const accesoTareaGuardar = colabora("accesoGuardar", "Acceso a la tarea actualizado", (s, u, r) => colaboracion.accesoGuardar(s, u, r.params.modulo, r.params.id, r.body));
 export const historialTarea = colabora("historial", "Historial de la tarea", (s, u, r) => colaboracion.historial(s, u, r.params.modulo, r.params.id));
 export const compartidasConmigo = colabora("compartidas", "Tareas compartidas conmigo", (s, u) => colaboracion.compartidas(s, u));
+
+// ── Tiempo real: flujo de eventos, avisos y presencia ───────────────────────────────────────────────────────────────────
+const tiempoReal = TurnosTiempoReal.getInstance();
+const notificaciones = TurnosNotificaciones.getInstance();
+
+/** Flujo de eventos (Server-Sent Events): la respuesta queda abierta y el servidor empuja avisos y cambios mientras la pantalla esté abierta. */
+export const eventosEnVivo = async (req, res) => {
+  try {
+    const u = await service.usuarioModulo(req.user.session, usuario(req));
+    await tiempoReal.conectar(req.user.session, { cod: u.usuario_cod, rol_id: u.rol_id }, req, res);
+  } catch (err) {
+    return handleError(res, err, "turnos.eventos");
+  }
+};
+
+export const avisosListar = colabora("avisos", "Avisos", (s, u) => notificaciones.listar(s, u));
+export const avisosLeidos = colabora("avisosLeidos", "Avisos marcados como leídos", (s, u, r) => notificaciones.marcarLeidos(s, u, r.body?.ids));
+export const presenciaFijar = colabora("presencia", "Presencia", (s, u, r) => colaboracion.presencia(s, u, r.params.modulo, r.params.id, r.body));
+export const presenciaSalir = colabora("presenciaSalir", "Presencia", (s, u, r) => colaboracion.presenciaSalir(s, u, r.params.modulo, r.params.id));

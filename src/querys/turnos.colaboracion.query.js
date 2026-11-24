@@ -77,7 +77,7 @@ export const insertarConcesion = `
 // ── Historial y «modificado por» ────────────────────────────────────────────────────────────────────────────────────────
 /** Última modificación de cada tarea. $1 = módulo, $2 = ids, $3 = acciones que cuentan como modificar. */
 export const ultimaModificacion = `
-  SELECT DISTINCT ON (a.registro_id) a.registro_id, a.fecha, a.accion, a.usuario_cod, ${NOMBRE_PERSONA("u")} AS usuario_nombre
+  SELECT DISTINCT ON (a.registro_id) a.id, a.registro_id, a.fecha, a.accion, a.usuario_cod, ${NOMBRE_PERSONA("u")} AS usuario_nombre
   FROM "SphaerAI_turnos_auditoria" a LEFT JOIN usu_usuario u ON u.cod = a.usuario_cod
   WHERE a.modulo = $1 AND a.registro_id = ANY($2::int[]) AND a.accion = ANY($3::text[])
   ORDER BY a.registro_id, a.id DESC`;

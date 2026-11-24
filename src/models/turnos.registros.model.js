@@ -29,6 +29,11 @@ export default class TurnosRegistrosModel {
     return rows[0].id;
   };
 
+  /** Bloquea la fila hasta que termine la transacción: dos ediciones a la vez se turnan en vez de pisarse. */
+  bloquear = async (destino, modulo, id) => {
+    await conexion(destino).query(`SELECT id FROM ${modulo.tabla} WHERE id = $1 FOR UPDATE`, [id]);
+  };
+
   /** true si se actualizó (existía y estaba pendiente). */
   actualizar = async (destino, modulo, id, columnas) => {
     if (Object.keys(columnas).length === 0) return true;

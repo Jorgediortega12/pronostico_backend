@@ -2,6 +2,8 @@ import TurnosService from "./turnos.service.js";
 import TurnosModel from "../models/turnos.model.js";
 import TurnosRegistrosModel from "../models/turnos.registros.model.js";
 import TurnosColaboracionModel from "../models/turnos.colaboracion.model.js";
+import TurnosNotificaciones from "./turnos.notificaciones.service.js";
+import TurnosTiempoReal from "./turnos.tiempoReal.service.js";
 import { adaptarFilas, conOpciones, errorHttp, exigirPermisoDeTarea, idValido, modulo } from "./turnos.registros.service.js";
 import { ESTADO, MODULOS } from "../utils/turnosModulos.js";
 import { NOMBRE_ROL, construirAlcance, permiteAlcance } from "../utils/turnosPermisos.js";
@@ -10,11 +12,14 @@ import { clave, limpiarNombre } from "../utils/turnosAdmin.js";
 import { construirEvento } from "../utils/turnosHistorial.js";
 import { puedeVerRegistro } from "../utils/turnosRegistros.js";
 import * as q from "../querys/turnos.colaboracion.query.js";
+import { conPermiso as consultaConPermiso } from "../querys/turnos.avisos.query.js";
 
 const turnos = TurnosService.getInstance();
 const base = TurnosModel.getInstance();
 const registros = TurnosRegistrosModel.getInstance();
 const datos = TurnosColaboracionModel.getInstance();
+const notificaciones = TurnosNotificaciones.getInstance();
+const tiempoReal = TurnosTiempoReal.getInstance();
 
 const MAX_MIEMBROS = 100;
 const MAX_CONCESIONES = 100;
@@ -148,6 +153,7 @@ export default class TurnosColaboracionService {
     const elegibles = (c) => (c.tipo === "persona" ? candidatos.personas.some((p) => p.cod === c.id) : candidatos.equipos.some((e) => e.id === c.id));
     const conservadas = pleno ? [] : antes.filter((c) => !elegibles(c)).map((c) => ({ tipo: c.tipo, id: c.id, permisos: c.permisos }));
     const finales = [...conservadas, ...nuevas];
+    const conPermisoAntes = (await datos.filas(session, consultaConPermiso, [m.clave, Number(fila.id)])).map((r) => Number(r.cod));
 
     await base.transaccion(session, async (con) => {
       await datos.ejecutar(con, q.borrarConcesiones, [m.clave, Number(fila.id)]);
@@ -163,6 +169,8 @@ export default class TurnosColaboracionService {
         detalle: { restringida: { antes: permisos.restringida, despues: body.restringida }, concesiones: { antes: this.#paraAuditoria(antes), despues: this.#paraAuditoria(despues) } },
       });
     });
+    const conPermisoDespues = body.restringida ? (await datos.filas(session, consultaConPermiso, [m.clave, Number(fila.id)])).map((r) => Number(r.cod)) : [];
+    notificaciones.permisos(session, { actor: usuario, m, fila, antes: conPermisoAntes, despues: conPermisoDespues, restringida: body.restringida });
     return this.acceso(session, usuarioCod, claveModulo, id);
   };
 
@@ -181,6 +189,21 @@ export default class TurnosColaboracionService {
       total += filas.length;
     }
     return { total, modulos: salida };
+  };
+
+  // ── Presencia (quién está viendo o editando la tarea) ───────────────────────────────────────────────────────────────
+  /** «Estoy viendo esta tarea» (la pantalla lo repite cada ~20 s). Devuelve quiénes la están viendo. body: { editando }. */
+  presencia = async (session, usuarioCod, claveModulo, id, body = {}) => {
+    const { m, fila, ctx } = await this.#tarea(session, usuarioCod, claveModulo, id);
+    const u = ctx.usuario;
+    const viendo = await tiempoReal.presenciaFijar(session, { modulo: m.clave, id: Number(fila.id) }, { cod: Number(u.usuario_cod), nombre: [u.pnombre, u.papellido].filter(Boolean).join(" ").trim() || u.usuario }, body.editando === true);
+    return { viendo };
+  };
+
+  /** «Dejé de ver la tarea». */
+  presenciaSalir = async (session, usuarioCod, claveModulo, id) => {
+    const { m, fila, ctx } = await this.#tarea(session, usuarioCod, claveModulo, id);
+    return { viendo: await tiempoReal.presenciaQuitar(session, { modulo: m.clave, id: Number(fila.id) }, Number(ctx.usuario.usuario_cod)) };
   };
 
   // ── Historial ────────────────────────────────────────────────────────────────────────────────────────────────────────
