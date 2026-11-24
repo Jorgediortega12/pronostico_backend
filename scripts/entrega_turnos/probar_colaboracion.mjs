@@ -221,6 +221,8 @@ await caso("quien recibe «delegar» puede compartirla con otros operadores, sin
   await conceder(jefe, T.id, true, [{ tipo: "equipo", id: equipos.id, plantilla: "solo_lectura" }, { tipo: "persona", id: o2, plantilla: "coordinador" }]);
   const f = await reg.obtener(S, o2, M, T.id);
   assert.equal(f.acciones.compartir, true);
+  assert.equal((await col.acceso(S, o2, M, T.id)).puede_abrir, false, "quien solo delega no puede dejarla abierta");
+  assert.equal((await col.acceso(S, jefe, M, T.id)).puede_abrir, true);
   const a = await conceder(o2, T.id, true, [{ tipo: "persona", id: o3, plantilla: "solo_lectura" }]);
   assert.equal(await ve(o3, T.id), true, "o3 ahora la ve");
   assert.ok(a.concesiones.some((c) => c.tipo === "equipo" && c.id === equipos.id), "el permiso del equipo se conserva (o2 no lo puede elegir)");

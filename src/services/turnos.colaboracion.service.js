@@ -118,6 +118,8 @@ export default class TurnosColaboracionService {
       id: Number(fila.id),
       restringida: permisos.restringida,
       puede_compartir: compartir,
+      // Dejar la tarea abierta a todos solo lo hace el Responsable COR o el jefe de turno dueño de la tarea (no quien solo recibió «delegar»).
+      puede_abrir: Number(ctx.usuario.rol_id) === 1 || (Number(ctx.usuario.rol_id) === 2 && esDuenio(fila, yo)),
       mis_permisos: PERMISOS_TAREA.filter((p) => permisos.efectivos.has(p)),
       concesiones,
       candidatos: compartir ? await this.#candidatos(session, ctx, fila) : { personas: [], equipos: [] },
