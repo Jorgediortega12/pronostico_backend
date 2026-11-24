@@ -159,6 +159,16 @@ await caso("finalizar y anular también avisan al dueño", async () => {
   assert.ok(await esperar(() => cJefe.de("aviso").some((a) => /anuló/.test(a.aviso.texto))));
 });
 
+await caso("crear una tarea avisa a las pantallas de los demás (para actualizar listados y números) pero no genera avisos", async () => {
+  limpiarPrevios();
+  const nueva = await crear(o1, "RTU-NUEVA");
+  assert.ok(await esperar(() => cJefe.de("tarea").some((t) => t.accion === "creacion" && t.id === nueva.id)), "el evento llega a los demás");
+  assert.ok(await esperar(() => cO3.de("tarea").some((t) => t.accion === "creacion" && t.id === nueva.id)));
+  assert.equal(cJefe.de("aviso").length, 0, "sin avisos: nadie tenía esa tarea a cargo");
+  const n = await uno(`SELECT count(*)::int AS n FROM "SphaerAI_turnos_aviso" WHERE modulo='${M}' AND registro_id=${nueva.id}`);
+  assert.equal(n.n, 0);
+});
+
 console.log("\nTarea restringida");
 const restringida = await crear(jefe, "RTU-RESTRINGIDA");
 await caso("el evento de tarea solo llega a quien puede verla (dueño, con permiso y Responsable COR)", async () => {

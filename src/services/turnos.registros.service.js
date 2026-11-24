@@ -287,6 +287,8 @@ export default class TurnosRegistrosService {
       });
       return nuevo;
     });
+    // Una tarea nueva no avisa a nadie (nadie la tenía a cargo), pero los listados y los números del menú de los demás se actualizan.
+    notificaciones.tareaCambio(session, { accion: "creacion", m, fila: { id, usuariocrear_id: usuario.usuario_cod, usuariorecibetur_id: null }, actor: usuario });
     return this.obtener(session, usuarioCod, clave, id);
   };
 
