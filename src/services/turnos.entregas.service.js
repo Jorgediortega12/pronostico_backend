@@ -2,15 +2,19 @@ import TurnosService from "./turnos.service.js";
 import TurnosModel from "../models/turnos.model.js";
 import TurnosRegistrosModel from "../models/turnos.registros.model.js";
 import TurnosEntregasModel from "../models/turnos.entregas.model.js";
+import TurnosColaboracionModel from "../models/turnos.colaboracion.model.js";
 import TurnosInformeService from "./turnos.informe.service.js";
 import Logger from "../helpers/logger.js";
 import { MODULOS, moduloPorClave } from "../utils/turnosModulos.js";
 import { tienePermiso, permiteAlcance, construirAlcance } from "../utils/turnosPermisos.js";
+import { puedeTransferirAjena } from "../utils/turnosAcceso.js";
+import { puedeVerRegistro } from "../utils/turnosRegistros.js";
 
 const turnos = TurnosService.getInstance();
 const base = TurnosModel.getInstance();
 const registros = TurnosRegistrosModel.getInstance();
 const entregas = TurnosEntregasModel.getInstance();
+const colaboracion = TurnosColaboracionModel.getInstance();
 const informe = TurnosInformeService.getInstance();
 
 const errorHttp = (statusCode, message, extra = {}) => Object.assign(new Error(message), { statusCode }, extra);
@@ -73,7 +77,16 @@ export default class TurnosEntregasService {
       const filas = await registros.misTareas(session, MODULOS[clave], zonaId, yo);
       aCargo.set(clave, new Set(filas.map((f) => f.id)));
     }
-    const ausentes = lista.filter((a) => !aCargo.get(a.modulo).has(a.id));
+    // Una tarea que no está a mi cargo se puede transferir solo si es restringida y me dieron ese permiso (o soy rol 1).
+    const ajenas = new Set();
+    for (const a of lista.filter((x) => !aCargo.get(x.modulo).has(x.id))) {
+      const fila = await registros.obtener(session, MODULOS[a.modulo], a.id);
+      const enZona = fila && fila.estado === 1 && (fila.zona_id === null || Number(fila.zona_id) === zonaId) && puedeVerRegistro(ctx.alcance, fila.zona_id);
+      if (!enZona) continue;
+      const acceso = (await colaboracion.accesoDe(session, a.modulo, [a.id], yo)).get(a.id);
+      if (puedeTransferirAjena({ rolId: usuario.rol_id, restringida: acceso.restringida, concedidos: acceso.concedidos })) ajenas.add(`${a.modulo}:${a.id}`);
+    }
+    const ausentes = lista.filter((a) => !aCargo.get(a.modulo).has(a.id) && !ajenas.has(`${a.modulo}:${a.id}`));
     if (ausentes.length) {
       throw errorHttp(409, `${ausentes.length === 1 ? "Una tarea ya no está" : `${ausentes.length} tareas ya no están`} a tu cargo. Actualiza la lista e inténtalo de nuevo.`, {
         tareas: ausentes.map((a) => ({ modulo: a.modulo, id: a.id })),
@@ -98,7 +111,7 @@ export default class TurnosEntregasService {
         const numero = await entregas.siguienteNumero(con);
         const entrega = await entregas.insertarEntrega(con, { numero, turno: turno.nombre, zonaId, seccionId, entrega: yo, recibe: dest, nota });
         for (const t of tareas) {
-          const prioridad = await entregas.transferirTarea(con, MODULOS[t.modulo], { entrega: yo, recibe: dest, entregaId: entrega.id, id: t.id });
+          const prioridad = await entregas.transferirTarea(con, MODULOS[t.modulo], { entrega: yo, recibe: dest, entregaId: entrega.id, id: t.id, ajena: ajenas.has(`${t.modulo}:${t.id}`) });
           if (prioridad === null) throw errorHttp(409, "Una tarea cambió mientras se transfería. Actualiza la lista e inténtalo de nuevo.");
           await entregas.insertarDetalle(con, entrega.id, t.modulo, t.id, prioridad);
         }

@@ -15,6 +15,11 @@ Sigue la misma estructura que `scripts/gmr_afinia/`.
 | 6 | `06_menu.sql` | Da de alta «Entrega de turnos» en el menú y da acceso a los 4 perfiles con rol de turnos (idempotente) |
 | – | `05_deshacer.sql` | Borra solo lo que cargó el paso 3 (no toca el menú) |
 
+### Colaboración por tarea (nuevo)
+
+`08_colaboracion.sql` (después del paquete base, tanto con datos migrados como en instalación limpia): crea los equipos de un jefe de turno, los permisos por tarea y un índice del historial.
+Es idempotente y no toca datos. Sin ejecutarlo, el módulo de colaboración responde error en las pantallas que lo usan (equipos, compartir, historial). Prueba: `probar_colaboracion.mjs`.
+
 ### Instalación limpia (empresa nueva, sin datos migrados)
 
 Sin `02_datos.sql`: `01_crear_tablas.sql` → `07_instalacion_limpia.sql` → `06_menu.sql`. Crea los 4 perfiles «Entrega de turnos - ...» con su rol,

@@ -35,12 +35,13 @@ export const insertDetalle = `
 /**
  * Pasa la tarea a otra persona: queda "por revisar" para quien la recibe (revisado NULL). Solo si sigue pendiente y a cargo de quien
  * entrega (la creó y nadie la ha recibido, o se la transfirieron a esa persona): así dos entregas a la vez no se pisan.
+ * $5 = true cuando quien entrega no la tiene a cargo pero tiene permiso de transferirla (tarea restringida compartida): el servicio ya lo verificó.
  */
 export const transferirTarea = (m) => `
   UPDATE ${m.tabla}
      SET usuarioentregatur_id = $1, usuariorecibetur_id = $2, fechaentregatur = (now() AT TIME ZONE 'America/Bogota'),
          entrega_id = $3, revisado = NULL, usuariorevisado_id = NULL
    WHERE id = $4 AND estado = 1
-     AND ((usuariocrear_id = $1 AND usuariorecibetur_id IS NULL) OR usuariorecibetur_id = $1)
+     AND (((usuariocrear_id = $1 AND usuariorecibetur_id IS NULL) OR usuariorecibetur_id = $1) OR $5::boolean)
   RETURNING prioridad_tarea
 `;

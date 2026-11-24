@@ -4,6 +4,7 @@ import TurnosEntregasService from "../../../../../../../services/turnos.entregas
 import TurnosInformeService from "../../../../../../../services/turnos.informe.service.js";
 import TurnosPerfilService from "../../../../../../../services/turnos.perfil.service.js";
 import TurnosAdminService from "../../../../../../../services/turnos.admin.service.js";
+import TurnosColaboracionService from "../../../../../../../services/turnos.colaboracion.service.js";
 import Logger from "../../../../../../../helpers/logger.js";
 import { SuccessResponse, InternalError, responseError } from "../../../../../../../helpers/api.response.js";
 
@@ -291,3 +292,23 @@ export const adminParametroEditar = admin("parametroEditar", "Parámetro actuali
 export const adminAsignaciones = admin("asignaciones", "Asignaciones actualizadas", (s, u, r) => administracion.asignacionesEditar(s, u, r.params.cod, r.body));
 export const adminPerfilRol = admin("perfilRol", "Rol del perfil actualizado", (s, u, r) => administracion.perfilRol(s, u, r.params.codperfil, r.body));
 export const adminPrimeraConfiguracion = admin("primeraConfiguracion", "Configuración inicial aplicada", (s, u, r) => administracion.primeraConfiguracion(s, u, r.body));
+
+// ── Colaboración por tarea: equipos, permisos por tarea, historial y tareas compartidas ──────────────────────────────────
+const colaboracion = TurnosColaboracionService.getInstance();
+
+const colabora = (nombre, mensaje, fn) => async (req, res) => {
+  try {
+    return SuccessResponse(res, await fn(req.user.session, usuario(req), req), mensaje);
+  } catch (err) {
+    return errorRegistro(res, err, `turnos.colaboracion.${nombre}`);
+  }
+};
+
+export const equiposListar = colabora("equipos", "Equipos", (s, u) => colaboracion.equipos(s, u));
+export const equipoCrear = colabora("equipoCrear", "Equipo creado", (s, u, r) => colaboracion.equipoCrear(s, u, r.body));
+export const equipoEditar = colabora("equipoEditar", "Equipo actualizado", (s, u, r) => colaboracion.equipoEditar(s, u, r.params.id, r.body));
+export const equipoEliminar = colabora("equipoEliminar", "Equipo eliminado", (s, u, r) => colaboracion.equipoEliminar(s, u, r.params.id));
+export const accesoTarea = colabora("acceso", "Acceso a la tarea", (s, u, r) => colaboracion.acceso(s, u, r.params.modulo, r.params.id));
+export const accesoTareaGuardar = colabora("accesoGuardar", "Acceso a la tarea actualizado", (s, u, r) => colaboracion.accesoGuardar(s, u, r.params.modulo, r.params.id, r.body));
+export const historialTarea = colabora("historial", "Historial de la tarea", (s, u, r) => colaboracion.historial(s, u, r.params.modulo, r.params.id));
+export const compartidasConmigo = colabora("compartidas", "Tareas compartidas conmigo", (s, u) => colaboracion.compartidas(s, u));

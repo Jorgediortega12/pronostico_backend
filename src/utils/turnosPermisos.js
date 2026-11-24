@@ -33,6 +33,8 @@ export const PERMISOS = Object.freeze({
   "informe.generar": ROLES_1_Y_2,
   "informe.historico": ROLES_1_Y_2,
   "graficos.ver": ROLES_1_Y_2,
+  // Colaboración por tarea (nuevo): armar equipos y compartir tareas con ellos. El jefe de turno (2) y el Responsable COR (1).
+  "equipos.gestionar": ROLES_1_Y_2,
   "admin.ver": SOLO_ROL_1,
   "admin.editar": SOLO_ROL_1,
   // Nuevo del diseño (el original no tiene auditoría). Se asigna al rol 1; confirmar con el negocio si "Jefe de COR" es el rol 1 o el 2.

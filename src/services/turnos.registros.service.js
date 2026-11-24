@@ -1,22 +1,26 @@
 import TurnosService from "./turnos.service.js";
 import TurnosModel from "../models/turnos.model.js";
 import TurnosRegistrosModel from "../models/turnos.registros.model.js";
+import TurnosColaboracionModel from "../models/turnos.colaboracion.model.js";
 import { CATALOGOS, ESTADO, MODULOS, definicionPublica, moduloPorClave } from "../utils/turnosModulos.js";
 import { tienePermiso, permiteAlcance } from "../utils/turnosPermisos.js";
+import { PERMISOS_TAREA, esDuenio, permisosEfectivos, puedeCompartir } from "../utils/turnosAcceso.js";
+import { ACCIONES_QUE_MODIFICAN } from "../utils/turnosHistorial.js";
 import { fechaLocalColombia, puedeVerRegistro, resumenErrores, validarCampos, validarRangoFechas, valorInformeDiario } from "../utils/turnosRegistros.js";
 
 const turnos = TurnosService.getInstance();
 const base = TurnosModel.getInstance();
 const registros = TurnosRegistrosModel.getInstance();
+const colaboracion = TurnosColaboracionModel.getInstance();
 
-const errorHttp = (statusCode, message, extra = {}) => Object.assign(new Error(message), { statusCode }, extra);
+export const errorHttp = (statusCode, message, extra = {}) => Object.assign(new Error(message), { statusCode }, extra);
 
-const modulo = (clave) => {
+export const modulo = (clave) => {
   const m = moduloPorClave(clave);
   if (!m) throw errorHttp(404, "El módulo no existe.");
   return m;
 };
-const idValido = (id) => {
+export const idValido = (id) => {
   const n = Number(id);
   if (!Number.isInteger(n) || n <= 0) throw errorHttp(400, "Identificador no válido.");
   return n;
@@ -71,8 +75,12 @@ export const conOpciones = async (session, m) => {
 const SIN_ACCESO_AL_REGISTRO = "No tienes acceso a ese registro.";
 const NO_PENDIENTE = "La tarea no existe o se encuentra finalizada.";
 
-/** Fila de base de datos -> respuesta del API (campos del módulo, nombres legibles y qué acciones puede hacer esta persona). */
-const adaptar = (m, f, rolId) => {
+/**
+ * Fila de base de datos -> respuesta del API (campos del módulo, nombres legibles y qué acciones puede hacer esta persona).
+ * extra: { efectivos (permisos sobre la tarea), compartir, restringida, modificado }: sin él se asume una tarea abierta sin datos de acceso.
+ */
+const adaptar = (m, f, rolId, extra = {}) => {
+  const ef = extra.efectivos ?? new Set(PERMISOS_TAREA);
   const campos = {};
   for (const c of m.campos) {
     campos[c.clave] = f[c.clave] ?? null;
@@ -98,13 +106,61 @@ const adaptar = (m, f, rolId) => {
     receptor: f.usuariorecibetur_id == null ? null : { cod: Number(f.usuariorecibetur_id), nombre: f.receptor },
     creado_en: f.fechacrearinicial,
     finalizado_en: f.fechacrearfin,
+    restringida: Boolean(extra.restringida),
+    // Cómo me llega la tarea: mis permisos sobre ella y si me la compartieron (no es mía y es restringida).
+    acceso: { mis_permisos: PERMISOS_TAREA.filter((p) => ef.has(p)), compartida_conmigo: Boolean(extra.compartidaConmigo) },
+    modificado: extra.modificado ?? null, // { fecha, accion, usuario: { cod, nombre } } o null si nadie la ha tocado desde que se creó
     acciones: {
-      editar: abierto && tienePermiso(rolId, "registros.editar"),
-      finalizar: abierto && tienePermiso(rolId, "registros.finalizar"),
+      editar: abierto && tienePermiso(rolId, "registros.editar") && ef.has("editar"),
+      finalizar: abierto && tienePermiso(rolId, "registros.finalizar") && ef.has("finalizar"),
       anular: f.estado !== ESTADO.ANULADO && tienePermiso(rolId, "registros.anular"),
       habilitar: f.estado !== ESTADO.PENDIENTE && tienePermiso(rolId, "registros.habilitar"),
+      historial: ef.has("historial"),
+      compartir: Boolean(extra.compartir),
     },
   };
+};
+
+/**
+ * Adapta varias filas de un mismo módulo con su información de acceso y «modificado por» (dos consultas en total, no una por fila).
+ * usuario: el usuario del módulo (usuario_cod, rol_id).
+ */
+export const adaptarFilas = async (session, m, filas, usuario) => {
+  if (filas.length === 0) return [];
+  const yo = Number(usuario.usuario_cod);
+  const ids = filas.map((f) => Number(f.id));
+  const [acceso, modificadas] = await Promise.all([
+    colaboracion.accesoDe(session, m.clave, ids, yo),
+    colaboracion.ultimaModificacion(session, m.clave, ids, ACCIONES_QUE_MODIFICAN),
+  ]);
+  return filas.map((f) => {
+    const a = acceso.get(Number(f.id));
+    const efectivos = permisosEfectivos({ rolId: usuario.rol_id, usuarioCod: yo, fila: f, restringida: a.restringida, concedidos: a.concedidos });
+    // Si nadie la ha tocado después de crearla, no se muestra «modificado»: la creación ya está en «creado por».
+    const ultima = modificadas.get(Number(f.id));
+    const modificado = ultima && ultima.accion !== "creacion" ? ultima : null;
+    return adaptar(m, f, usuario.rol_id, {
+      efectivos,
+      restringida: a.restringida,
+      compartir: puedeCompartir({ rolId: usuario.rol_id, usuarioCod: yo, fila: f, concedidos: a.concedidos }),
+      compartidaConmigo: a.restringida && Number(usuario.rol_id) !== 1 && !esDuenio(f, yo),
+      modificado,
+    });
+  });
+};
+
+/**
+ * Permisos de una persona sobre una tarea concreta (lanza 403 si le falta el permiso pedido). Devuelve { efectivos, restringida, concedidos }.
+ * Es lo que hace cumplir el servidor: la pantalla solo oculta botones.
+ */
+export const exigirPermisoDeTarea = async (session, m, fila, usuario, permiso) => {
+  const yo = Number(usuario.usuario_cod);
+  const a = (await colaboracion.accesoDe(session, m.clave, [Number(fila.id)], yo)).get(Number(fila.id));
+  const efectivos = permisosEfectivos({ rolId: usuario.rol_id, usuarioCod: yo, fila, restringida: a.restringida, concedidos: a.concedidos });
+  if (!efectivos.has(permiso)) {
+    throw errorHttp(403, permiso === "ver" ? SIN_ACCESO_AL_REGISTRO : "No tienes permiso para esta acción sobre esta tarea.");
+  }
+  return { efectivos, restringida: a.restringida, concedidos: a.concedidos };
 };
 
 export default class TurnosRegistrosService {
@@ -166,15 +222,16 @@ export default class TurnosRegistrosService {
       filtros,
       limite,
       offset: (pagina - 1) * limite,
+      visiblePara: Number(usuario.rol_id) === 1 ? null : Number(usuario.usuario_cod), // las tareas restringidas solo las ven quienes tienen permiso
     });
-    return { modulo: m.clave, total, pagina, limite, filas: filas.map((f) => adaptar(m, f, usuario.rol_id)) };
+    return { modulo: m.clave, total, pagina, limite, filas: await adaptarFilas(session, m, filas, usuario) };
   };
 
   obtener = async (session, usuarioCod, clave, id) => {
     const m = modulo(clave);
     const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.ver");
-    const fila = await this.#existente(session, m, idValido(id), alcance);
-    return adaptar(m, fila, usuario.rol_id);
+    const fila = await this.#existente(session, m, idValido(id), alcance, usuario, "ver");
+    return (await adaptarFilas(session, m, [fila], usuario))[0];
   };
 
   /**
@@ -233,7 +290,7 @@ export default class TurnosRegistrosService {
     const m = await conOpciones(session, modulo(clave));
     const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.editar");
     const idn = idValido(id);
-    const actual = await this.#existente(session, m, idn, alcance);
+    const actual = await this.#existente(session, m, idn, alcance, usuario, "editar");
     if (actual.estado !== ESTADO.PENDIENTE) throw errorHttp(409, NO_PENDIENTE);
 
     const { valores, errores } = validarCampos(m, body.campos, "editar");
@@ -273,7 +330,7 @@ export default class TurnosRegistrosService {
     const ctx = await this.#base(session, usuarioCod, "registros.finalizar");
     const { usuario, alcance, turnos: catalogoTurnos } = ctx;
     const idn = idValido(id);
-    const actual = await this.#existente(session, m, idn, alcance);
+    const actual = await this.#existente(session, m, idn, alcance, usuario, "finalizar");
     if (actual.estado !== ESTADO.PENDIENTE) throw errorHttp(409, NO_PENDIENTE);
 
     const turno = catalogoTurnos.find((t) => t.id === Number(body.turno_id));
@@ -322,7 +379,7 @@ export default class TurnosRegistrosService {
     const salida = [];
     const resumen = { total: 0, transferidas: 0, por_revisar: 0, informe_diario: 0 };
     for (const m of Object.values(MODULOS)) {
-      const filas = (await registros.misTareas(session, m, zonaId, Number(usuario.usuario_cod))).map((f) => adaptar(m, f, usuario.rol_id));
+      const filas = await adaptarFilas(session, m, await registros.misTareas(session, m, zonaId, Number(usuario.usuario_cod)), usuario);
       salida.push({ clave: m.clave, total: filas.length, filas });
       resumen.total += filas.length;
       resumen.transferidas += filas.filter((f) => f.transferida).length;
@@ -334,9 +391,10 @@ export default class TurnosRegistrosService {
 
   /** Pendientes de la zona por módulo (los números de los menús). consulta: { zona_id }. */
   pendientes = async (session, usuarioCod, consulta = {}) => {
-    const { alcance } = await this.#base(session, usuarioCod, "registros.ver");
+    const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.ver");
     const zonaId = this.#zonaConsultada(alcance, consulta);
-    return { zona_id: zonaId, pendientes: await registros.pendientesPorModulo(session, Object.values(MODULOS), zonaId) };
+    const visiblePara = Number(usuario.rol_id) === 1 ? null : Number(usuario.usuario_cod);
+    return { zona_id: zonaId, pendientes: await registros.pendientesPorModulo(session, Object.values(MODULOS), zonaId, visiblePara) };
   };
 
   /** "Marcar tareas como revisadas": todas mis pendientes sin revisar pasan a revisadas. body: { zona_id }. */
@@ -366,7 +424,7 @@ export default class TurnosRegistrosService {
     const m = modulo(clave);
     const { usuario, alcance } = await this.#base(session, usuarioCod, "tareas.revisar");
     const idn = idValido(id);
-    await this.#existente(session, m, idn, alcance);
+    await this.#existente(session, m, idn, alcance, usuario, "ver");
     await base.transaccion(session, async (con) => {
       if (await registros.revisarUna(con, m, idn, Number(usuario.usuario_cod))) {
         await base.insertAuditoria(con, { usuarioCod: Number(usuario.usuario_cod), rolId: usuario.rol_id, accion: "revision", modulo: m.clave, registroId: idn, detalle: {} });
@@ -389,11 +447,12 @@ export default class TurnosRegistrosService {
     return ctx;
   };
 
-  /** El registro, si existe, no está anulado y su zona está en el alcance de la persona. */
-  #existente = async (session, m, id, alcance) => {
+  /** El registro, si existe, no está anulado, su zona está en el alcance de la persona y tiene el permiso pedido sobre la tarea. */
+  #existente = async (session, m, id, alcance, usuario, permiso = "ver") => {
     const fila = await registros.obtener(session, m, id);
     if (!fila || fila.estado === ESTADO.ANULADO) throw errorHttp(404, "El registro no existe.");
     if (!puedeVerRegistro(alcance, fila.zona_id)) throw errorHttp(403, SIN_ACCESO_AL_REGISTRO);
+    await exigirPermisoDeTarea(session, m, fila, usuario, permiso);
     return fila;
   };
 

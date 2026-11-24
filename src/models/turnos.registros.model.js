@@ -54,9 +54,14 @@ export default class TurnosRegistrosModel {
     return (await createConectionPG(session).query(sql, params)).rows;
   };
 
-  /** { clave: cantidad } de pendientes de la zona. */
-  pendientesPorModulo = async (session, modulos, zonaId) => {
-    const { sql, params } = q.pendientesPorModulo(modulos, zonaId);
+  compartidasConmigo = async (session, modulo, usuarioCod) => {
+    const { sql, params } = q.compartidasConmigo(modulo, usuarioCod);
+    return (await createConectionPG(session).query(sql, params)).rows;
+  };
+
+  /** { clave: cantidad } de pendientes de la zona (visiblePara: solo las tareas que esa persona puede ver; null = todas). */
+  pendientesPorModulo = async (session, modulos, zonaId, visiblePara = null) => {
+    const { sql, params } = q.pendientesPorModulo(modulos, zonaId, visiblePara);
     const { rows } = await createConectionPG(session).query(sql, params);
     return Object.fromEntries(rows.map((r) => [r.modulo, r.n]));
   };

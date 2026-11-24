@@ -25,6 +25,17 @@ export default function () {
   router.post("/registros/:modulo/:id/habilitar", controllers.habilitarRegistro);
   router.delete("/registros/:modulo/:id", controllers.anularRegistro);
   router.post("/registros/:modulo/:id/revisar", controllers.revisarRegistro);
+  // Colaboración por tarea: historial de cambios y quién la ve y opera (permisos por persona o equipo).
+  router.get("/registros/:modulo/:id/historial", controllers.historialTarea);
+  router.get("/registros/:modulo/:id/acceso", controllers.accesoTarea);
+  router.put("/registros/:modulo/:id/acceso", controllers.accesoTareaGuardar);
+
+  // Tareas que otras personas me compartieron, y los equipos que arma un jefe de turno con sus subordinados.
+  router.get("/compartidas", controllers.compartidasConmigo);
+  router.get("/equipos", controllers.equiposListar);
+  router.post("/equipos", controllers.equipoCrear);
+  router.put("/equipos/:id", controllers.equipoEditar);
+  router.delete("/equipos/:id", controllers.equipoEliminar);
 
   // Informe de tareas (Mi turno): mis pendientes por módulo, los pendientes de la zona (números del menú) y la revisión de tareas recibidas.
   router.get("/mi-turno", controllers.miTurno);

@@ -28,6 +28,23 @@ const seleccion = (m) => `
          to_char(r.fechacrearinicial AT TIME ZONE 'America/Bogota', ${FECHA_SQL}) AS fechacrearinicial,
          to_char(r.fechacrearfin AT TIME ZONE 'America/Bogota', ${FECHA_SQL}) AS fechacrearfin`;
 
+/** Lo que me dieron a mí (a mi persona o a un equipo activo mío) sobre la tarea `r`. `yo` es el marcador del parámetro con mi código. */
+const concedidoAMi = (m, yo) => `EXISTS (
+    SELECT 1 FROM "SphaerAI_turnos_tarea_permiso" tp
+     WHERE tp.modulo = '${m.clave}' AND tp.registro_id = r.id
+       AND ((tp.sujeto_tipo = 'persona' AND tp.sujeto_id = ${yo})
+         OR (tp.sujeto_tipo = 'equipo' AND tp.sujeto_id IN (
+               SELECT em.equipo_id FROM "SphaerAI_turnos_equipo_miembro" em JOIN "SphaerAI_turnos_equipo" e ON e.id = em.equipo_id
+                WHERE em.usuario_cod = ${yo} AND e.estado = 1))))`;
+
+/**
+ * Una tarea restringida solo la ven quien la creó, quien la tiene a cargo y quienes tienen permiso (el rol 1 no pasa por aquí: lo ve todo).
+ * Las tareas abiertas las ve cualquiera, como siempre. `yo` es el marcador del parámetro con mi código.
+ */
+export const condicionVisible = (m, yo) => `(
+    NOT EXISTS (SELECT 1 FROM "SphaerAI_turnos_tarea_acceso" ta WHERE ta.modulo = '${m.clave}' AND ta.registro_id = r.id)
+    OR r.usuariocrear_id = ${yo} OR r.usuariorecibetur_id = ${yo} OR ${concedidoAMi(m, yo)})`;
+
 const escaparLike = (t) => t.replace(/[\\%_]/g, (x) => `\\${x}`);
 
 /**
@@ -44,6 +61,7 @@ export const listar = (m, f) => {
   const donde = ["r.estado <> -1"];
 
   donde.push(f.zonaId === null ? "r.zona_id IS NULL" : `(r.zona_id = ${p(f.zonaId)} OR r.zona_id IS NULL)`);
+  if (f.visiblePara != null) donde.push(condicionVisible(m, p(f.visiblePara)));
 
   if (f.estado === "1") donde.push("r.estado = 1");
   else if (f.estado === "2") donde.push("(r.estado = 2 AND r.fechacrearfin >= now() - interval '24 hours')");
@@ -97,9 +115,13 @@ export const misTareas = (m, zonaId, usuarioCod, { soloInforme = false, ascenden
 };
 
 /** Pendientes de la zona por módulo (los números de los menús). Una sola consulta para todos los módulos. */
-export const pendientesPorModulo = (modulos, zonaId) => {
+export const pendientesPorModulo = (modulos, zonaId, visiblePara = null) => {
   const { params, p } = parametros();
-  const partes = modulos.map((m) => `SELECT '${m.clave}' AS modulo, count(*)::int AS n FROM ${m.tabla} r WHERE r.estado = 1 AND ${condicionZona(zonaId, p)}`);
+  const zona = zonaId === null ? null : p(zonaId);
+  const yo = visiblePara == null ? null : p(visiblePara);
+  const partes = modulos.map(
+    (m) => `SELECT '${m.clave}' AS modulo, count(*)::int AS n FROM ${m.tabla} r WHERE r.estado = 1 AND ${zona === null ? "r.zona_id IS NULL" : `(r.zona_id = ${zona} OR r.zona_id IS NULL)`}${yo === null ? "" : ` AND ${condicionVisible(m, yo)}`}`,
+  );
   return { sql: partes.join(" UNION ALL "), params };
 };
 
@@ -117,6 +139,18 @@ export const revisarMias = (m, zonaId, usuarioCod) => {
      WHERE r.estado = 1 AND r.revisado IS NULL AND ${condicionZona(zonaId, p)}
        AND ((r.usuariocrear_id = ${yo} AND r.usuariorecibetur_id IS NULL) OR r.usuariorecibetur_id = ${yo}) RETURNING r.id`;
   return { sql, params };
+};
+
+/** Pendientes restringidas que me compartieron (no las creé ni las tengo a cargo) y que me dieron algún permiso. */
+export const compartidasConmigo = (m, usuarioCod) => {
+  const { params, p } = parametros();
+  const yo = p(usuarioCod);
+  const donde = `WHERE r.estado = 1
+    AND EXISTS (SELECT 1 FROM "SphaerAI_turnos_tarea_acceso" ta WHERE ta.modulo = '${m.clave}' AND ta.registro_id = r.id)
+    AND ${concedidoAMi(m, yo)}
+    AND r.usuariocrear_id IS DISTINCT FROM ${yo} AND r.usuariorecibetur_id IS DISTINCT FROM ${yo}`;
+  const orden = m.fechaInicio ? `r.${m.fechaInicio} DESC NULLS LAST, r.id DESC` : "r.id DESC";
+  return { sql: `${seleccion(m)} ${desdeYJoins(m)} ${donde} ORDER BY ${orden} LIMIT 500`, params };
 };
 
 export const obtener = (m) => `${seleccion(m)} ${desdeYJoins(m)} WHERE r.id = $1`;
