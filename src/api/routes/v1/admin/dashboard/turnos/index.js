@@ -55,5 +55,25 @@ export default function () {
     controllers.subirFirma,
   );
   router.delete("/perfil/firma", controllers.quitarFirma);
+
+  // Administración COR (solo rol 1): configurar el módulo desde cero. Todas devuelven la configuración completa ya actualizada.
+  router.get("/admin/config", controllers.adminConfig);
+  router.get("/admin/usuarios", controllers.adminUsuarios);
+  router.post("/admin/primera-configuracion", controllers.adminPrimeraConfiguracion);
+  router.post("/admin/zonas", controllers.adminZonaCrear);
+  router.put("/admin/zonas/:id", controllers.adminZonaEditar);
+  router.post("/admin/secciones", controllers.adminSeccionCrear);
+  router.put("/admin/secciones/:id", controllers.adminSeccionEditar);
+  router.post("/admin/turnos", controllers.adminTurnoCrear);
+  router.put("/admin/turnos/:id", controllers.adminTurnoEditar);
+  router.delete("/admin/turnos/:id", controllers.adminTurnoEliminar);
+  router.post("/admin/regiones", controllers.adminRegionCrear);
+  router.put("/admin/regiones/:id", controllers.adminRegionEditar);
+  router.delete("/admin/regiones/:id", controllers.adminRegionEliminar);
+  router.post("/admin/prioridades", controllers.adminPrioridadCrear);
+  router.post("/admin/tipos-alarma", controllers.adminTipoAlarmaCrear);
+  router.put("/admin/parametros/:id", controllers.adminParametroEditar);
+  router.put("/admin/usuarios/:cod/asignaciones", controllers.adminAsignaciones);
+  router.put("/admin/perfiles/:codperfil/rol", controllers.adminPerfilRol);
   return router;
 }

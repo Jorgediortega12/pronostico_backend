@@ -15,6 +15,13 @@ Sigue la misma estructura que `scripts/gmr_afinia/`.
 | 6 | `06_menu.sql` | Da de alta «Entrega de turnos» en el menú y da acceso a los 4 perfiles con rol de turnos (idempotente) |
 | – | `05_deshacer.sql` | Borra solo lo que cargó el paso 3 (no toca el menú) |
 
+### Instalación limpia (empresa nueva, sin datos migrados)
+
+Sin `02_datos.sql`: `01_crear_tablas.sql` → `07_instalacion_limpia.sql` → `06_menu.sql`. Crea los 4 perfiles «Entrega de turnos - ...» con su rol,
+pone al perfil **Administrador** como Responsable COR (rol 1) y da acceso al menú. No crea zonas, turnos, regiones ni personas: quien administre
+entra a **Entrega de turnos → Administración COR** y lo configura desde la pantalla (el asistente de primera configuración deja los turnos y prioridades del original en un clic).
+Es idempotente. Probado sobre una base sin tablas de turnos: deja 5 perfiles con rol y los 5 con acceso al menú.
+
 ## Pruebas
 
 - Reglas de permisos, turno vigente y alcance (sin base de datos): `npm run test:turnos`.

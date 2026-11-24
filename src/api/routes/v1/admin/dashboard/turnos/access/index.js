@@ -3,6 +3,7 @@ import TurnosRegistrosService from "../../../../../../../services/turnos.registr
 import TurnosEntregasService from "../../../../../../../services/turnos.entregas.service.js";
 import TurnosInformeService from "../../../../../../../services/turnos.informe.service.js";
 import TurnosPerfilService from "../../../../../../../services/turnos.perfil.service.js";
+import TurnosAdminService from "../../../../../../../services/turnos.admin.service.js";
 import Logger from "../../../../../../../helpers/logger.js";
 import { SuccessResponse, InternalError, responseError } from "../../../../../../../helpers/api.response.js";
 
@@ -259,3 +260,34 @@ export const quitarFirma = async (req, res) => {
     return errorRegistro(res, err, "turnos.perfil.quitarFirma");
   }
 };
+
+// ── Administración COR ─────────────────────────────────────────────────────────────────────────────────────────────────
+const administracion = TurnosAdminService.getInstance();
+
+/** Una operación de administración: ejecuta fn(session, usuario, req) y responde con la configuración actualizada. */
+const admin = (nombre, mensaje, fn) => async (req, res) => {
+  try {
+    return SuccessResponse(res, await fn(req.user.session, usuario(req), req), mensaje);
+  } catch (err) {
+    return errorRegistro(res, err, `turnos.admin.${nombre}`);
+  }
+};
+
+export const adminConfig = admin("config", "Configuración de Entrega de turnos", (s, u) => administracion.config(s, u));
+export const adminUsuarios = admin("usuarios", "Personas con rol de turnos", (s, u) => administracion.usuarios(s, u));
+export const adminZonaCrear = admin("zonaCrear", "Zona creada", (s, u, r) => administracion.zonaCrear(s, u, r.body));
+export const adminZonaEditar = admin("zonaEditar", "Zona actualizada", (s, u, r) => administracion.zonaEditar(s, u, r.params.id, r.body));
+export const adminSeccionCrear = admin("seccionCrear", "Sección creada", (s, u, r) => administracion.seccionCrear(s, u, r.body));
+export const adminSeccionEditar = admin("seccionEditar", "Sección actualizada", (s, u, r) => administracion.seccionEditar(s, u, r.params.id, r.body));
+export const adminTurnoCrear = admin("turnoCrear", "Turno creado", (s, u, r) => administracion.turnoCrear(s, u, r.body));
+export const adminTurnoEditar = admin("turnoEditar", "Turno actualizado", (s, u, r) => administracion.turnoEditar(s, u, r.params.id, r.body));
+export const adminTurnoEliminar = admin("turnoEliminar", "Turno eliminado", (s, u, r) => administracion.turnoEliminar(s, u, r.params.id));
+export const adminRegionCrear = admin("regionCrear", "Región creada", (s, u, r) => administracion.regionCrear(s, u, r.body));
+export const adminRegionEditar = admin("regionEditar", "Región actualizada", (s, u, r) => administracion.regionEditar(s, u, r.params.id, r.body));
+export const adminRegionEliminar = admin("regionEliminar", "Región eliminada", (s, u, r) => administracion.regionEliminar(s, u, r.params.id));
+export const adminPrioridadCrear = admin("prioridadCrear", "Prioridad creada", (s, u, r) => administracion.prioridadCrear(s, u, r.body));
+export const adminTipoAlarmaCrear = admin("tipoAlarmaCrear", "Tipo de alarma creado", (s, u, r) => administracion.tipoAlarmaCrear(s, u, r.body));
+export const adminParametroEditar = admin("parametroEditar", "Parámetro actualizado", (s, u, r) => administracion.parametroEditar(s, u, r.params.id, r.body));
+export const adminAsignaciones = admin("asignaciones", "Asignaciones actualizadas", (s, u, r) => administracion.asignacionesEditar(s, u, r.params.cod, r.body));
+export const adminPerfilRol = admin("perfilRol", "Rol del perfil actualizado", (s, u, r) => administracion.perfilRol(s, u, r.params.codperfil, r.body));
+export const adminPrimeraConfiguracion = admin("primeraConfiguracion", "Configuración inicial aplicada", (s, u, r) => administracion.primeraConfiguracion(s, u, r.body));
