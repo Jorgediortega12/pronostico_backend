@@ -1,6 +1,7 @@
 import TurnosModel from "../models/turnos.model.js";
 import { MODULOS } from "../utils/turnosModulos.js";
-import { NOMBRE_ROL, permisosDeRol, tienePermiso, turnoVigente, construirAlcance, permiteAlcance, finDelTurno, minutosEnBogota } from "../utils/turnosPermisos.js";
+import { permisosDeRolEnEmpresa } from "./turnos.permisosRol.js";
+import { NOMBRE_ROL, turnoVigente, construirAlcance, permiteAlcance, finDelTurno, minutosEnBogota } from "../utils/turnosPermisos.js";
 
 const model = TurnosModel.getInstance();
 
@@ -32,13 +33,15 @@ export default class TurnosService {
     if (usuarioCod == null) throw errorHttp(401, "Sesión sin usuario.");
     const usuario = await conTablaInstalada(() => model.getUsuarioModulo(session, usuarioCod));
     if (!usuario) throw errorHttp(403, "No tienes acceso al módulo Entrega de turnos.");
-    return { ...usuario, rol_nombre: NOMBRE_ROL[usuario.rol_id] ?? `Rol ${usuario.rol_id}` };
+    // permisos: lo que su rol puede hacer en esta empresa (los de fábrica con los ajustes de Configuración → Permisos por rol).
+    const permisos = await permisosDeRolEnEmpresa(session, usuario.rol_id);
+    return { ...usuario, rol_nombre: NOMBRE_ROL[usuario.rol_id] ?? `Rol ${usuario.rol_id}`, permisos };
   };
 
   /** Lanza 403 si el rol del usuario no tiene el permiso. Devuelve el usuario del módulo. */
   exigirPermiso = async (session, usuarioCod, permiso) => {
     const usuario = await this.usuarioModulo(session, usuarioCod);
-    if (permiso && !tienePermiso(usuario.rol_id, permiso)) throw errorHttp(403, "No tienes permiso para esta acción.");
+    if (permiso && !usuario.permisos.has(permiso)) throw errorHttp(403, "No tienes permiso para esta acción.");
     return usuario;
   };
 
@@ -118,11 +121,11 @@ export default class TurnosService {
         extension: usuario.extension,
       },
       rol: { id: usuario.rol_id, nombre: usuario.rol_nombre },
-      permisos: permisosDeRol(usuario.rol_id),
+      permisos: [...usuario.permisos],
       alcance: construirAlcance({ asignaciones, zonas }),
       turnos,
       // Módulos de registro disponibles para este rol: el frontend arma su menú a partir de esto.
-      modulos: tienePermiso(usuario.rol_id, "registros.ver") ? Object.values(MODULOS).map((m) => ({ clave: m.clave, titulo: m.titulo })) : [],
+      modulos: usuario.permisos.has("registros.ver") ? Object.values(MODULOS).map((m) => ({ clave: m.clave, titulo: m.titulo })) : [],
       turno_actual: vigente ? { id: vigente.id, nombre: vigente.nombre } : null,
       hora_colombia: `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`,
     };

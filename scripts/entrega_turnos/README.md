@@ -52,6 +52,14 @@ Es idempotente. Probado sobre una base sin tablas de turnos: deja 5 perfiles con
 Definidos en `src/utils/turnosPermisos.js`, leídos del código del original: todos los roles registran, revisan y transfieren; solo el rol 1 anula, rehabilita y administra;
 informe diario, su histórico y gráficos son de los roles 1 y 2; las consultas, de todos. `GET .../dashboard/turnos/contexto` entrega al frontend el rol, los permisos, el alcance por zona/sección, los turnos y el turno vigente.
 
+### Editables desde la pantalla (nuevo)
+
+Esos son los permisos **de fábrica** (`CATALOGO_PERMISOS`). Desde Configuración → **Permisos por rol** el Responsable COR los cambia con casillas (registros: ver, crear, editar, finalizar, anular, habilitar;
+turno y entregas; informes; colaboración por tarea: compartir, acceso total, transferir ajenas; a qué roles puede dar permisos cada rol; administración). Solo se guardan las **diferencias** contra lo de fábrica en
+`"SphaerAI_turnos_rol_permiso"` (`10_permisos_rol.sql`; el backend también la crea sola al guardar). Sin la tabla o sin filas, todo funciona como siempre.
+Salvaguardas: el Responsable COR no puede quitarse `admin.ver` ni `admin.editar`; los permisos de crear, editar, finalizar, anular y habilitar exigen poder ver; cada cambio queda en la auditoría (`admin_permisos_rol`).
+Los permisos **sobre una tarea concreta** (ver, editar, finalizar, transferir, historial, compartir) se dan en la propia tarea y se combinan con estos. Prueba: `probar_permisos_rol.mjs`.
+
 `02_datos.sql` **no está en git** (trae nombres, correos y hashes de contraseña). Se regenera:
 
 ```powershell

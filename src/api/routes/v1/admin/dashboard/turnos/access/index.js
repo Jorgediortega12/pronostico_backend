@@ -4,6 +4,7 @@ import TurnosEntregasService from "../../../../../../../services/turnos.entregas
 import TurnosInformeService from "../../../../../../../services/turnos.informe.service.js";
 import TurnosPerfilService from "../../../../../../../services/turnos.perfil.service.js";
 import TurnosAdminService from "../../../../../../../services/turnos.admin.service.js";
+import TurnosPermisosService from "../../../../../../../services/turnos.permisos.service.js";
 import TurnosColaboracionService from "../../../../../../../services/turnos.colaboracion.service.js";
 import TurnosNotificaciones from "../../../../../../../services/turnos.notificaciones.service.js";
 import TurnosTiempoReal from "../../../../../../../services/turnos.tiempoReal.service.js";
@@ -298,6 +299,12 @@ export const adminTipoAlarmaCrear = admin("tipoAlarmaCrear", "Tipo de alarma cre
 export const adminParametroEditar = admin("parametroEditar", "Parámetro actualizado", (s, u, r) => administracion.parametroEditar(s, u, r.params.id, r.body));
 export const adminAsignaciones = admin("asignaciones", "Asignaciones actualizadas", (s, u, r) => administracion.asignacionesEditar(s, u, r.params.cod, r.body));
 export const adminPerfilRol = admin("perfilRol", "Rol del perfil actualizado", (s, u, r) => administracion.perfilRol(s, u, r.params.codperfil, r.body));
+// Permisos por rol (Configuración → «Permisos por rol»): lo que puede hacer cada rol, editable.
+const permisosPorRol = TurnosPermisosService.getInstance();
+export const adminPermisosListar = admin("permisosListar", "Permisos por rol", (s, u) => permisosPorRol.listar(s, u));
+export const adminPermisosGuardar = admin("permisosGuardar", "Permisos por rol actualizados", (s, u, r) => permisosPorRol.guardar(s, u, r.body));
+export const adminPermisosRestablecer = admin("permisosRestablecer", "Permisos por rol restablecidos", (s, u) => permisosPorRol.restablecer(s, u));
+
 export const adminPrimeraConfiguracion = admin("primeraConfiguracion", "Configuración inicial aplicada", (s, u, r) => administracion.primeraConfiguracion(s, u, r.body));
 
 // ── Colaboración por tarea: equipos, permisos por tarea, historial y tareas compartidas ──────────────────────────────────

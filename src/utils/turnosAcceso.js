@@ -6,6 +6,8 @@
 //   · quien la creó y quien la tiene a cargo ahora (el receptor, si fue transferida), con todos los permisos;
 //   · las personas y equipos a los que se les dio permiso, con los que se les dieron.
 
+import { permisosPorDefecto } from "./turnosPermisos.js";
+
 export const PERMISOS_TAREA = Object.freeze(["ver", "editar", "finalizar", "transferir", "historial", "delegar"]);
 
 export const ETIQUETA_PERMISO = Object.freeze({
@@ -55,14 +57,17 @@ const igual = (a, b) => a != null && b != null && Number(a) === Number(b);
 /** Quien creó la tarea o la tiene a cargo ahora. */
 export const esDuenio = (fila, usuarioCod) => igual(fila.usuariocrear_id, usuarioCod) || igual(fila.usuariorecibetur_id, usuarioCod);
 
+// Los permisos del ROL (los de la pantalla «Permisos por rol»): un Set de claves. Si no se indica, los de fábrica del rol.
+const delRol = (permisosRol, rolId) => permisosRol ?? permisosPorDefecto(rolId);
+
 /**
  * Qué puede hacer una persona sobre una tarea.
- *   rolId, usuarioCod: quién es. fila: la tarea (usuariocrear_id, usuariorecibetur_id).
+ *   rolId / permisosRol: quién es (el rol y, si se conocen, sus permisos ya resueltos). usuarioCod. fila: la tarea (usuariocrear_id, usuariorecibetur_id).
  *   restringida: si la tarea tiene restricción. concedidos: lista de permisos (arreglos) que le dieron a la persona o a sus equipos.
  * Una tarea abierta se comporta como siempre: ver, editar, finalizar y ver el historial (el rol ya limita el resto).
  */
-export const permisosEfectivos = ({ rolId, usuarioCod, fila, restringida, concedidos = [] }) => {
-  if (Number(rolId) === 1 || esDuenio(fila, usuarioCod)) return new Set(PERMISOS_TAREA);
+export const permisosEfectivos = ({ rolId, permisosRol, usuarioCod, fila, restringida, concedidos = [] }) => {
+  if (delRol(permisosRol, rolId).has("tareas.acceso_total") || esDuenio(fila, usuarioCod)) return new Set(PERMISOS_TAREA);
   if (!restringida) return new Set(["ver", "editar", "finalizar", "historial"]);
   const union = new Set();
   for (const lista of concedidos) for (const p of lista) if (PERMISOS_TAREA.includes(p)) union.add(p);
@@ -70,19 +75,31 @@ export const permisosEfectivos = ({ rolId, usuarioCod, fila, restringida, conced
   return union;
 };
 
-/** ¿Puede cambiar quién ve y opera la tarea? Rol 1; el jefe de turno (rol 2) que la creó o la tiene a cargo; o a quien se le dio «delegar». */
-export const puedeCompartir = ({ rolId, usuarioCod, fila, concedidos = [] }) => {
-  if (Number(rolId) === 1) return true;
-  if (Number(rolId) === 2 && esDuenio(fila, usuarioCod)) return true;
+/**
+ * ¿Puede cambiar quién ve y opera la tarea? Quien tiene «acceso total»; quien puede compartir las tareas que creó o tiene a cargo (de fábrica el
+ * jefe de turno) cuando es suya; o a quien se le dio «delegar» sobre esa tarea.
+ */
+export const puedeCompartir = ({ rolId, permisosRol, usuarioCod, fila, concedidos = [] }) => {
+  const rol = delRol(permisosRol, rolId);
+  if (rol.has("tareas.acceso_total")) return true;
+  if (rol.has("tareas.compartir") && esDuenio(fila, usuarioCod)) return true;
   return concedidos.some((lista) => lista.includes("delegar"));
 };
 
+/** ¿Puede dejar la tarea abierta a todos de nuevo? Lo que quien solo recibió «delegar» no puede hacer: acceso total o ser de quien comparte. */
+export const puedeAbrirATodos = ({ rolId, permisosRol, usuarioCod, fila }) => {
+  const rol = delRol(permisosRol, rolId);
+  return rol.has("tareas.acceso_total") || (rol.has("tareas.compartir") && esDuenio(fila, usuarioCod));
+};
+
 /**
- * Transferir una tarea que no está a mi cargo: solo si es restringida y soy rol 1 o me dieron «transferir».
+ * Transferir una tarea que no está a mi cargo: solo si es restringida y tengo acceso total, puedo transferir las ajenas o me dieron «transferir».
  * (Las que sí están a mi cargo se transfieren como siempre.)
  */
-export const puedeTransferirAjena = ({ rolId, restringida, concedidos = [] }) =>
-  Boolean(restringida) && (Number(rolId) === 1 || concedidos.some((lista) => lista.includes("transferir")));
+export const puedeTransferirAjena = ({ rolId, permisosRol, restringida, concedidos = [] }) => {
+  const rol = delRol(permisosRol, rolId);
+  return Boolean(restringida) && (rol.has("tareas.acceso_total") || rol.has("tareas.transferir_ajenas") || concedidos.some((lista) => lista.includes("transferir")));
+};
 
 /**
  * A quién se le puede dar permiso sobre una tarea. Rol 1 elige a cualquiera; el jefe de turno (2), a los operadores (3 y 4);

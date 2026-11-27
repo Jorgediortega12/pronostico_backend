@@ -107,8 +107,10 @@ export const resumenErrores = (errores) => Object.values(errores).join(" ");
  * Informe diario: solo los roles 1 y 2 deciden si un registro va al informe (como en el original); para los demás siempre va marcado.
  * Si quien puede decidir no indica nada, queda marcado.
  */
-export const valorInformeDiario = (rolId, pedido) => {
-  if (!tienePermiso(rolId, "informe.generar")) return 1;
+export const valorInformeDiario = (permisosORol, pedido) => {
+  // Los permisos del rol (Set, ya con los ajustes de Configuración) o, para quien solo conoce el rol, los de fábrica.
+  const decide = permisosORol instanceof Set ? permisosORol.has("informe.generar") : tienePermiso(permisosORol, "informe.generar");
+  if (!decide) return 1;
   if (pedido === undefined || pedido === null || pedido === "") return 1;
   return pedido === true || pedido === 1 || pedido === "1" || pedido === "on" || pedido === "true" ? 1 : 0;
 };

@@ -6,8 +6,8 @@ import TurnosNotificaciones from "./turnos.notificaciones.service.js";
 import TurnosTiempoReal from "./turnos.tiempoReal.service.js";
 import { adaptarFilas, conOpciones, errorHttp, exigirPermisoDeTarea, idValido, modulo } from "./turnos.registros.service.js";
 import { ESTADO, MODULOS } from "../utils/turnosModulos.js";
-import { NOMBRE_ROL, construirAlcance, permiteAlcance } from "../utils/turnosPermisos.js";
-import { ETIQUETA_PERMISO, PERMISOS_TAREA, PLANTILLAS, esDuenio, esSubordinado, normalizarPermisos, plantillaDe, puedeCompartir } from "../utils/turnosAcceso.js";
+import { NOMBRE_ROL, construirAlcance, permiteAlcance, puedeDarPermisosA } from "../utils/turnosPermisos.js";
+import { ETIQUETA_PERMISO, PERMISOS_TAREA, PLANTILLAS, esDuenio, normalizarPermisos, plantillaDe, puedeAbrirATodos, puedeCompartir } from "../utils/turnosAcceso.js";
 import { clave, limpiarNombre } from "../utils/turnosAdmin.js";
 import { construirEvento } from "../utils/turnosHistorial.js";
 import { puedeVerRegistro } from "../utils/turnosRegistros.js";
@@ -45,7 +45,7 @@ export default class TurnosColaboracionService {
   equipos = async (session, usuarioCod) => {
     const usuario = await turnos.exigirPermiso(session, usuarioCod, "equipos.gestionar");
     const yo = Number(usuario.usuario_cod);
-    const filas = await datos.filas(session, q.equipos, [Number(usuario.rol_id) === 1 ? null : yo]);
+    const filas = await datos.filas(session, q.equipos, [usuario.permisos.has("tareas.acceso_total") ? null : yo]);
     const integrantes = filas.length ? await datos.filas(session, q.miembros, [filas.map((e) => Number(e.id))]) : [];
     const personas = await datos.filas(session, q.personasConRol);
     return {
@@ -60,7 +60,7 @@ export default class TurnosColaboracionService {
           .map((i) => ({ cod: Number(i.cod), usuario: i.usuario, nombre: nombreDe(i), rol_id: i.rol_id, activo: i.estado === "On" })),
       })),
       candidatos: personas
-        .filter((p) => Number(p.cod) !== yo && esSubordinado(usuario.rol_id, p.rol_id))
+        .filter((p) => Number(p.cod) !== yo && puedeDarPermisosA(usuario.permisos, p.rol_id))
         .map((p) => ({ cod: Number(p.cod), usuario: p.usuario, nombre: nombreDe(p), rol_id: p.rol_id, rol: NOMBRE_ROL[p.rol_id] })),
     };
   };
@@ -116,7 +116,7 @@ export default class TurnosColaboracionService {
   acceso = async (session, usuarioCod, claveModulo, id) => {
     const { m, fila, ctx, permisos } = await this.#tarea(session, usuarioCod, claveModulo, id);
     const yo = Number(ctx.usuario.usuario_cod);
-    const compartir = puedeCompartir({ rolId: ctx.usuario.rol_id, usuarioCod: yo, fila, concedidos: permisos.concedidos });
+    const compartir = puedeCompartir({ rolId: ctx.usuario.rol_id, permisosRol: ctx.usuario.permisos, usuarioCod: yo, fila, concedidos: permisos.concedidos });
     const concesiones = await this.#concesiones(session, m.clave, Number(fila.id));
     return {
       modulo: m.clave,
@@ -124,7 +124,7 @@ export default class TurnosColaboracionService {
       restringida: permisos.restringida,
       puede_compartir: compartir,
       // Dejar la tarea abierta a todos solo lo hace el Responsable COR o el jefe de turno dueño de la tarea (no quien solo recibió «delegar»).
-      puede_abrir: Number(ctx.usuario.rol_id) === 1 || (Number(ctx.usuario.rol_id) === 2 && esDuenio(fila, yo)),
+      puede_abrir: puedeAbrirATodos({ rolId: ctx.usuario.rol_id, permisosRol: ctx.usuario.permisos, usuarioCod: yo, fila }),
       mis_permisos: PERMISOS_TAREA.filter((p) => permisos.efectivos.has(p)),
       concesiones,
       candidatos: compartir ? await this.#candidatos(session, ctx, fila) : { personas: [], equipos: [] },
@@ -141,9 +141,9 @@ export default class TurnosColaboracionService {
     const { m, fila, ctx, permisos } = await this.#tarea(session, usuarioCod, claveModulo, id);
     const { usuario } = ctx;
     const yo = Number(usuario.usuario_cod);
-    if (!puedeCompartir({ rolId: usuario.rol_id, usuarioCod: yo, fila, concedidos: permisos.concedidos })) throw errorHttp(403, "No puedes cambiar quién accede a esta tarea.");
+    if (!puedeCompartir({ rolId: usuario.rol_id, permisosRol: usuario.permisos, usuarioCod: yo, fila, concedidos: permisos.concedidos })) throw errorHttp(403, "No puedes cambiar quién accede a esta tarea.");
     if (typeof body.restringida !== "boolean") throw errorHttp(400, "Indica si la tarea queda restringida o abierta.");
-    const pleno = Number(usuario.rol_id) === 1 || (Number(usuario.rol_id) === 2 && esDuenio(fila, yo));
+    const pleno = puedeAbrirATodos({ rolId: usuario.rol_id, permisosRol: usuario.permisos, usuarioCod: yo, fila });
     if (!body.restringida && !pleno) throw errorHttp(403, "Solo el Responsable COR o el jefe de turno de la tarea pueden dejarla abierta a todos.");
 
     const candidatos = await this.#candidatos(session, ctx, fila);
@@ -247,7 +247,7 @@ export default class TurnosColaboracionService {
     const n = Number(id);
     const e = Number.isInteger(n) && n > 0 ? await datos.una(con, q.equipoPorId, [n]) : null;
     if (!e) throw errorHttp(404, "El equipo no existe.");
-    if (Number(usuario.rol_id) !== 1 && Number(e.jefe_cod) !== Number(usuario.usuario_cod)) throw errorHttp(403, "Ese equipo es de otro jefe de turno.");
+    if (!usuario.permisos.has("tareas.acceso_total") && Number(e.jefe_cod) !== Number(usuario.usuario_cod)) throw errorHttp(403, "Ese equipo es de otro jefe de turno.");
     return e;
   };
 
@@ -261,7 +261,7 @@ export default class TurnosColaboracionService {
       const p = personas.find((x) => Number(x.cod) === c);
       if (!p) throw errorHttp(400, "Una de las personas no existe, está inactiva o no tiene rol en Entrega de turnos.");
       if (c === Number(usuario.usuario_cod)) throw errorHttp(400, "No hace falta incluirte en tu propio equipo.");
-      if (!esSubordinado(usuario.rol_id, p.rol_id)) throw errorHttp(400, `${nombreDe(p)} no es una de tus personas a cargo (${NOMBRE_ROL[p.rol_id]}).`);
+      if (!puedeDarPermisosA(usuario.permisos, p.rol_id)) throw errorHttp(400, `${nombreDe(p)} no es una de tus personas a cargo (${NOMBRE_ROL[p.rol_id]}).`);
     }
     await datos.ejecutar(con, q.borrarMiembros, [equipoId]);
     for (const c of cods) await datos.ejecutar(con, q.insertarMiembro, [equipoId, c]);
@@ -284,14 +284,14 @@ export default class TurnosColaboracionService {
   /** A quién puede dar permisos la persona en esta tarea: sus personas a cargo que operan en la zona, y sus equipos activos. */
   #candidatos = async (session, { usuario }, fila) => {
     const yo = Number(usuario.usuario_cod);
-    const personas = (await datos.filas(session, q.personasConRol)).filter((p) => Number(p.cod) !== yo && !esDuenio(fila, Number(p.cod)) && esSubordinado(usuario.rol_id, p.rol_id));
+    const personas = (await datos.filas(session, q.personasConRol)).filter((p) => Number(p.cod) !== yo && !esDuenio(fila, Number(p.cod)) && puedeDarPermisosA(usuario.permisos, p.rol_id));
     const [asignaciones, zonas] = personas.length
       ? await Promise.all([datos.filas(session, q.asignacionesDe, [personas.map((p) => Number(p.cod))]), base.getZonasConSecciones(session)])
       : [[], []];
     const conZona = personas.filter((p) =>
       permiteAlcance(construirAlcance({ asignaciones: asignaciones.filter((a) => Number(a.usuario_cod) === Number(p.cod)), zonas }), fila.zona_id, null),
     );
-    const equipos = (await datos.filas(session, q.equipos, [Number(usuario.rol_id) === 1 ? null : yo])).filter((e) => e.estado === 1);
+    const equipos = (await datos.filas(session, q.equipos, [usuario.permisos.has("tareas.acceso_total") ? null : yo])).filter((e) => e.estado === 1);
     const integrantes = equipos.length ? await datos.filas(session, q.miembros, [equipos.map((e) => Number(e.id))]) : [];
     return {
       personas: conZona.map((p) => ({ cod: Number(p.cod), usuario: p.usuario, nombre: nombreDe(p), rol_id: p.rol_id, rol: NOMBRE_ROL[p.rol_id] })),

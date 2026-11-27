@@ -4,7 +4,7 @@ import TurnosRegistrosModel from "../models/turnos.registros.model.js";
 import TurnosInformeModel from "../models/turnos.informe.model.js";
 import { conOpciones, capitalizar } from "./turnos.registros.service.js";
 import { MODULOS, moduloPorClave } from "../utils/turnosModulos.js";
-import { tienePermiso, permiteAlcance } from "../utils/turnosPermisos.js";
+import { permiteAlcance } from "../utils/turnosPermisos.js";
 import { fechaLocalColombia } from "../utils/turnosRegistros.js";
 import { construirInformeExcel, fechaParaExcel } from "../utils/turnosInformeExcel.js";
 import { claveEmpresa, rutaInforme, guardarArchivo, leerArchivo } from "../utils/turnosArchivos.js";
@@ -167,7 +167,7 @@ export default class TurnosInformeService {
 
   // ── internos ──────────────────────────────────────────────────────────────────────────────────────────────────────
   #exigir = ({ usuario }, permiso) => {
-    if (!tienePermiso(usuario.rol_id, permiso)) throw errorHttp(403, "No tienes permiso para esta acción.");
+    if (!usuario.permisos.has(permiso)) throw errorHttp(403, "No tienes permiso para esta acción.");
   };
 
   /** Bloques del informe en el orden del original, con una tabla por región o sección donde corresponde. */

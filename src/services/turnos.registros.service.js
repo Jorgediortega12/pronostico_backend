@@ -4,7 +4,7 @@ import TurnosRegistrosModel from "../models/turnos.registros.model.js";
 import TurnosColaboracionModel from "../models/turnos.colaboracion.model.js";
 import TurnosNotificaciones from "./turnos.notificaciones.service.js";
 import { CATALOGOS, ESTADO, MODULOS, definicionPublica, moduloPorClave } from "../utils/turnosModulos.js";
-import { tienePermiso, permiteAlcance } from "../utils/turnosPermisos.js";
+import { permiteAlcance } from "../utils/turnosPermisos.js";
 import { PERMISOS_TAREA, esDuenio, permisosEfectivos, puedeCompartir } from "../utils/turnosAcceso.js";
 import { ACCIONES_QUE_MODIFICAN } from "../utils/turnosHistorial.js";
 import { fechaLocalColombia, puedeVerRegistro, resumenErrores, validarCampos, validarRangoFechas, valorInformeDiario } from "../utils/turnosRegistros.js";
@@ -81,7 +81,7 @@ const NO_PENDIENTE = "La tarea no existe o se encuentra finalizada.";
  * Fila de base de datos -> respuesta del API (campos del módulo, nombres legibles y qué acciones puede hacer esta persona).
  * extra: { efectivos (permisos sobre la tarea), compartir, restringida, modificado }: sin él se asume una tarea abierta sin datos de acceso.
  */
-const adaptar = (m, f, rolId, extra = {}) => {
+const adaptar = (m, f, permisosRol, extra = {}) => {
   const ef = extra.efectivos ?? new Set(PERMISOS_TAREA);
   const campos = {};
   for (const c of m.campos) {
@@ -115,10 +115,10 @@ const adaptar = (m, f, rolId, extra = {}) => {
     // Cambia cada vez que alguien modifica la tarea. Quien edita la devuelve al guardar: si ya cambió, hay un conflicto que avisar.
     version: extra.version ?? 0,
     acciones: {
-      editar: abierto && tienePermiso(rolId, "registros.editar") && ef.has("editar"),
-      finalizar: abierto && tienePermiso(rolId, "registros.finalizar") && ef.has("finalizar"),
-      anular: f.estado !== ESTADO.ANULADO && tienePermiso(rolId, "registros.anular"),
-      habilitar: f.estado !== ESTADO.PENDIENTE && tienePermiso(rolId, "registros.habilitar"),
+      editar: abierto && permisosRol.has("registros.editar") && ef.has("editar"),
+      finalizar: abierto && permisosRol.has("registros.finalizar") && ef.has("finalizar"),
+      anular: f.estado !== ESTADO.ANULADO && permisosRol.has("registros.anular"),
+      habilitar: f.estado !== ESTADO.PENDIENTE && permisosRol.has("registros.habilitar"),
       historial: ef.has("historial"),
       compartir: Boolean(extra.compartir),
     },
@@ -139,15 +139,15 @@ export const adaptarFilas = async (session, m, filas, usuario) => {
   ]);
   return filas.map((f) => {
     const a = acceso.get(Number(f.id));
-    const efectivos = permisosEfectivos({ rolId: usuario.rol_id, usuarioCod: yo, fila: f, restringida: a.restringida, concedidos: a.concedidos });
+    const efectivos = permisosEfectivos({ rolId: usuario.rol_id, permisosRol: usuario.permisos, usuarioCod: yo, fila: f, restringida: a.restringida, concedidos: a.concedidos });
     // Si nadie la ha tocado después de crearla, no se muestra «modificado»: la creación ya está en «creado por».
     const ultima = modificadas.get(Number(f.id));
     const modificado = ultima && ultima.accion !== "creacion" ? ultima : null;
-    return adaptar(m, f, usuario.rol_id, {
+    return adaptar(m, f, usuario.permisos, {
       efectivos,
       restringida: a.restringida,
-      compartir: puedeCompartir({ rolId: usuario.rol_id, usuarioCod: yo, fila: f, concedidos: a.concedidos }),
-      compartidaConmigo: a.restringida && Number(usuario.rol_id) !== 1 && !esDuenio(f, yo),
+      compartir: puedeCompartir({ rolId: usuario.rol_id, permisosRol: usuario.permisos, usuarioCod: yo, fila: f, concedidos: a.concedidos }),
+      compartidaConmigo: a.restringida && !usuario.permisos.has("tareas.acceso_total") && !esDuenio(f, yo),
       modificado,
       version: ultima?.id ?? 0,
     });
@@ -161,7 +161,7 @@ export const adaptarFilas = async (session, m, filas, usuario) => {
 export const exigirPermisoDeTarea = async (session, m, fila, usuario, permiso) => {
   const yo = Number(usuario.usuario_cod);
   const a = (await colaboracion.accesoDe(session, m.clave, [Number(fila.id)], yo)).get(Number(fila.id));
-  const efectivos = permisosEfectivos({ rolId: usuario.rol_id, usuarioCod: yo, fila, restringida: a.restringida, concedidos: a.concedidos });
+  const efectivos = permisosEfectivos({ rolId: usuario.rol_id, permisosRol: usuario.permisos, usuarioCod: yo, fila, restringida: a.restringida, concedidos: a.concedidos });
   if (!efectivos.has(permiso)) {
     throw errorHttp(403, permiso === "ver" ? SIN_ACCESO_AL_REGISTRO : "No tienes permiso para esta acción sobre esta tarea.");
   }
@@ -227,7 +227,7 @@ export default class TurnosRegistrosService {
       filtros,
       limite,
       offset: (pagina - 1) * limite,
-      visiblePara: Number(usuario.rol_id) === 1 ? null : Number(usuario.usuario_cod), // las tareas restringidas solo las ven quienes tienen permiso
+      visiblePara: usuario.permisos.has("tareas.acceso_total") ? null : Number(usuario.usuario_cod), // las tareas restringidas solo las ven quienes tienen permiso
     });
     return { modulo: m.clave, total, pagina, limite, filas: await adaptarFilas(session, m, filas, usuario) };
   };
@@ -274,7 +274,7 @@ export default class TurnosRegistrosService {
       usuarioinformediario_id: usuario.usuario_cod,
       usuariorevisado_id: usuario.usuario_cod, // quien lo crea ya lo conoce: no queda "por revisar" para él
       revisado: 0,
-      informediario: valorInformeDiario(usuario.rol_id, body.informediario),
+      informediario: valorInformeDiario(usuario.permisos, body.informediario),
       estado,
       ...(estado === ESTADO.RESUELTA ? { usuariofinaliza_id: usuario.usuario_cod, turnofinalizar: turno.nombre } : {}),
     };
@@ -306,8 +306,8 @@ export default class TurnosRegistrosService {
 
     const columnas = { ...valores };
     // Solo los roles que deciden sobre el informe pueden cambiarlo; si no lo indican, queda como estaba.
-    const informe = body.informediario === undefined ? actual.informediario : valorInformeDiario(usuario.rol_id, body.informediario);
-    columnas.informediario = tienePermiso(usuario.rol_id, "informe.generar") ? informe : actual.informediario;
+    const informe = body.informediario === undefined ? actual.informediario : valorInformeDiario(usuario.permisos, body.informediario);
+    columnas.informediario = usuario.permisos.has("informe.generar") ? informe : actual.informediario;
     if (actual.revisado === null || actual.revisado === undefined) {
       // Una tarea recibida por transferencia queda "por revisar"; editarla cuenta como haberla visto.
       columnas.revisado = 0;
@@ -410,7 +410,7 @@ export default class TurnosRegistrosService {
   pendientes = async (session, usuarioCod, consulta = {}) => {
     const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.ver");
     const zonaId = this.#zonaConsultada(alcance, consulta);
-    const visiblePara = Number(usuario.rol_id) === 1 ? null : Number(usuario.usuario_cod);
+    const visiblePara = usuario.permisos.has("tareas.acceso_total") ? null : Number(usuario.usuario_cod);
     return { zona_id: zonaId, pendientes: await registros.pendientesPorModulo(session, Object.values(MODULOS), zonaId, visiblePara) };
   };
 
@@ -460,7 +460,7 @@ export default class TurnosRegistrosService {
 
   #base = async (session, usuarioCod, permiso) => {
     const ctx = await turnos.baseDeUsuario(session, usuarioCod);
-    if (permiso && !tienePermiso(ctx.usuario.rol_id, permiso)) throw errorHttp(403, "No tienes permiso para esta acción.");
+    if (permiso && !ctx.usuario.permisos.has(permiso)) throw errorHttp(403, "No tienes permiso para esta acción.");
     return ctx;
   };
 

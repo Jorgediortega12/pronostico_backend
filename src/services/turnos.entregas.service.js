@@ -7,7 +7,7 @@ import TurnosNotificaciones from "./turnos.notificaciones.service.js";
 import TurnosInformeService from "./turnos.informe.service.js";
 import Logger from "../helpers/logger.js";
 import { MODULOS, moduloPorClave } from "../utils/turnosModulos.js";
-import { tienePermiso, permiteAlcance, construirAlcance } from "../utils/turnosPermisos.js";
+import { permiteAlcance, construirAlcance } from "../utils/turnosPermisos.js";
 import { puedeTransferirAjena } from "../utils/turnosAcceso.js";
 import { puedeVerRegistro } from "../utils/turnosRegistros.js";
 
@@ -86,7 +86,7 @@ export default class TurnosEntregasService {
       const enZona = fila && fila.estado === 1 && (fila.zona_id === null || Number(fila.zona_id) === zonaId) && puedeVerRegistro(ctx.alcance, fila.zona_id);
       if (!enZona) continue;
       const acceso = (await colaboracion.accesoDe(session, a.modulo, [a.id], yo)).get(a.id);
-      if (puedeTransferirAjena({ rolId: usuario.rol_id, restringida: acceso.restringida, concedidos: acceso.concedidos })) ajenas.add(`${a.modulo}:${a.id}`);
+      if (puedeTransferirAjena({ rolId: usuario.rol_id, permisosRol: usuario.permisos, restringida: acceso.restringida, concedidos: acceso.concedidos })) ajenas.add(`${a.modulo}:${a.id}`);
     }
     const ausentes = lista.filter((a) => !aCargo.get(a.modulo).has(a.id) && !ajenas.has(`${a.modulo}:${a.id}`));
     if (ausentes.length) {
@@ -98,7 +98,7 @@ export default class TurnosEntregasService {
     // Como en el original, quien decide sobre el informe lo genera ANTES de entregar: sale con las tareas que aún están a su cargo.
     // Si no se puede generar, la transferencia sigue su curso (el informe no es condición para entregar el turno).
     let informePrevio = null;
-    if (tienePermiso(usuario.rol_id, "informe.generar")) {
+    if (usuario.permisos.has("informe.generar")) {
       try {
         informePrevio = await informe.generar(session, usuarioCod, { zona_id: zonaId, receptores: destinatarios }, ahora);
       } catch (err) {
@@ -143,7 +143,7 @@ export default class TurnosEntregasService {
 
   // ── internos ──────────────────────────────────────────────────────────────────────────────────────────────────────
   #exigir = ({ usuario }) => {
-    if (!tienePermiso(usuario.rol_id, "turno.transferir")) throw errorHttp(403, "No tienes permiso para transferir el turno.");
+    if (!usuario.permisos.has("turno.transferir")) throw errorHttp(403, "No tienes permiso para transferir el turno.");
   };
 
   #candidatos = async (session, { usuario }, zonaId) => {
