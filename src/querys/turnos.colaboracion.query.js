@@ -56,10 +56,12 @@ export const concedidosAMi = `
 
 /** Todas las concesiones de una tarea, con el nombre de la persona o del equipo. $1 = módulo, $2 = id. */
 export const concesionesDe = `
-  SELECT tp.sujeto_tipo, tp.sujeto_id, tp.permisos,
+  SELECT tp.sujeto_tipo, tp.sujeto_id, tp.permisos, tp.otorgado_por, tp.fecha,
+         COALESCE(${NOMBRE_PERSONA("o")}, o.usuario) AS otorgado_por_nombre,
          CASE WHEN tp.sujeto_tipo = 'persona' THEN COALESCE(${NOMBRE_PERSONA("u")}, u.usuario) ELSE e.nombre END AS nombre
   FROM "SphaerAI_turnos_tarea_permiso" tp
   LEFT JOIN usu_usuario u ON tp.sujeto_tipo = 'persona' AND u.cod = tp.sujeto_id
+  LEFT JOIN usu_usuario o ON o.cod = tp.otorgado_por
   LEFT JOIN "SphaerAI_turnos_equipo" e ON tp.sujeto_tipo = 'equipo' AND e.id = tp.sujeto_id
   WHERE tp.modulo = $1 AND tp.registro_id = $2
   ORDER BY tp.sujeto_tipo DESC, nombre`;
@@ -70,9 +72,11 @@ export const restringir = `
   ON CONFLICT (modulo, registro_id) DO NOTHING`;
 export const abrir = `DELETE FROM "SphaerAI_turnos_tarea_acceso" WHERE modulo = $1 AND registro_id = $2`;
 export const borrarConcesiones = `DELETE FROM "SphaerAI_turnos_tarea_permiso" WHERE modulo = $1 AND registro_id = $2`;
+// $7 = cuándo se dio (al volver a guardar la lista se conserva la fecha original; sin valor, ahora).
 export const insertarConcesion = `
-  INSERT INTO "SphaerAI_turnos_tarea_permiso" (modulo, registro_id, sujeto_tipo, sujeto_id, permisos, otorgado_por)
-  VALUES ($1, $2, $3, $4, $5::text[], $6)`;
+  INSERT INTO "SphaerAI_turnos_tarea_permiso" (modulo, registro_id, sujeto_tipo, sujeto_id, permisos, otorgado_por, fecha)
+  VALUES ($1, $2, $3, $4, $5::text[], $6, COALESCE($7::timestamptz, now()))`;
+
 
 // ── Historial y «modificado por» ────────────────────────────────────────────────────────────────────────────────────────
 /** Última modificación de cada tarea. $1 = módulo, $2 = ids, $3 = acciones que cuentan como modificar. */

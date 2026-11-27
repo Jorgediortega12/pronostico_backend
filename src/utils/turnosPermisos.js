@@ -56,7 +56,7 @@ export const CATALOGO_PERMISOS = Object.freeze([
   { clave: "tareas.transferir_ajenas", grupo: "colaboracion", etiqueta: "Transferir tareas restringidas ajenas", descripcion: "Transferir una tarea restringida que no está a su cargo.", roles: SOLO_ROL_1 },
   { clave: "tareas.acceso_total", grupo: "colaboracion", etiqueta: "Acceso total a las tareas", descripcion: "Ver y operar cualquier tarea y cambiar quién accede, aunque esté restringida.", roles: SOLO_ROL_1 },
   { clave: "compartir_con.1", grupo: "compartir_con", etiqueta: "Responsable COR", descripcion: "Puede darle permisos sobre una tarea a un Responsable COR.", roles: SOLO_ROL_1 },
-  { clave: "compartir_con.2", grupo: "compartir_con", etiqueta: "Jefe de turno COR", descripcion: "Puede darle permisos sobre una tarea a un Jefe de turno COR.", roles: SOLO_ROL_1 },
+  { clave: "compartir_con.2", grupo: "compartir_con", etiqueta: "Jefe de turno COR", descripcion: "Puede darle permisos sobre una tarea a otro Jefe de turno COR (invitarlo a colaborar).", roles: ROLES_1_Y_2 },
   { clave: "compartir_con.3", grupo: "compartir_con", etiqueta: "Operador MT", descripcion: "Puede darle permisos sobre una tarea a un Operador MT.", roles: TODOS },
   { clave: "compartir_con.4", grupo: "compartir_con", etiqueta: "Operador Descargo", descripcion: "Puede darle permisos sobre una tarea a un Operador Descargo.", roles: TODOS },
   { clave: "admin.ver", grupo: "administracion", etiqueta: "Ver la Configuración", descripcion: "Entrar a la pantalla de Configuración del módulo.", roles: SOLO_ROL_1 },

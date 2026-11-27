@@ -64,12 +64,12 @@ await caso("el jefe crea un equipo con sus operadores y lo ve con sus miembros",
 });
 await caso("las personas que puede elegir son solo operadores (no jefes ni él mismo)", async () => {
   const { candidatos } = await col.equipos(S, jefe);
-  assert.ok(candidatos.length > 0 && candidatos.every((p) => [3, 4].includes(p.rol_id)));
+  assert.ok(candidatos.length > 0 && candidatos.every((p) => [2, 3, 4].includes(p.rol_id)), "jefes (para invitarlos) y operadores, nunca el Responsable COR");
   assert.ok(!candidatos.some((p) => p.cod === jefe));
 });
 await falla("un nombre repetido (sin importar mayúsculas) se rechaza (409)", () => col.equipoCrear(S, jefe, { nombre: `zz eq ${TAG.toLowerCase()}` }), 409, /Ya tienes/);
 await falla("un nombre vacío se rechaza (400)", () => col.equipoCrear(S, jefe, { nombre: "  " }), 400);
-await falla("un jefe no puede ser miembro (no es persona a su cargo) (400)", () => col.equipoEditar(S, jefe, equipos.id, { miembros: [jefe2] }), 400, /personas a cargo/);
+await falla("el Responsable COR no puede ser miembro (no es persona a su cargo) (400)", () => col.equipoEditar(S, jefe, equipos.id, { miembros: [r1] }), 400, /personas a cargo/);
 await falla("tampoco él mismo (400)", () => col.equipoEditar(S, jefe, equipos.id, { miembros: [jefe] }), 400, /propio equipo/);
 await falla("una persona que no existe (400)", () => col.equipoEditar(S, jefe, equipos.id, { miembros: [999999] }), 400, /no existe/);
 await caso("tras los rechazos el equipo sigue igual", async () => {
@@ -144,7 +144,7 @@ await caso("el Responsable COR siempre puede todo", async () => {
 });
 
 console.log("\nPermisos por persona");
-await falla("un jefe (no es persona a su cargo) no puede recibir permisos (400)", () => conceder(jefe, T.id, true, [{ tipo: "persona", id: jefe2, plantilla: "solo_lectura" }]), 400, /a tu cargo/);
+await falla("el Responsable COR (no es persona a su cargo) no puede recibir permisos (400)", () => conceder(jefe, T.id, true, [{ tipo: "persona", id: r1, plantilla: "solo_lectura" }]), 400, /a tu cargo/);
 await falla("tampoco una persona que no existe (400)", () => conceder(jefe, T.id, true, [{ tipo: "persona", id: 999999, plantilla: "solo_lectura" }]), 400);
 await falla("una plantilla que no existe (400)", () => conceder(jefe, T.id, true, [{ tipo: "persona", id: o1, plantilla: "dios" }]), 400, /plantilla/);
 await falla("permisos inventados (400)", () => conceder(jefe, T.id, true, [{ tipo: "persona", id: o1, permisos: ["borrar"] }]), 400, /no existe/);

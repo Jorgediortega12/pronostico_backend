@@ -20,6 +20,11 @@ Sigue la misma estructura que `scripts/gmr_afinia/`.
 `08_colaboracion.sql` (después del paquete base, tanto con datos migrados como en instalación limpia): crea los equipos de un jefe de turno, los permisos por tarea y un índice del historial.
 Es idempotente y no toca datos. Sin ejecutarlo, el módulo de colaboración responde error en las pantallas que lo usan (equipos, compartir, historial). Prueba: `probar_colaboracion.mjs`.
 
+**Sesión de un evento y co-responsables.** El responsable de una tarea es quien la creó (o quien la tiene a cargo si se transfirió) y no cambia por invitar a otros.
+Un jefe de turno puede invitar a otro jefe (de la misma zona) con la plantilla **Co-responsable** (ver, editar, finalizar, historial y «delegar», sin transferir): ese jefe trabaja la tarea y suma a su propio
+equipo o personas. Cada persona o equipo guarda **quién lo agregó**: quien colabora solo cambia lo que él agregó, el responsable cambia todo, y al quitar a una persona también se quita a quienes ella agregó
+(se informa). Qué roles pueden invitar a cuáles se edita en Configuración → Permisos por rol («A quién puede dar permisos»; de fábrica el jefe invita a jefes y operadores). Prueba: `probar_sesion.mjs`.
+
 ### Avisos y tiempo real (nuevo)
 
 `09_avisos.sql` (después de `08_colaboracion.sql`): tabla de avisos. Sin ejecutarlo, todo funciona igual pero no se guardan avisos (los eventos en vivo sí llegan).

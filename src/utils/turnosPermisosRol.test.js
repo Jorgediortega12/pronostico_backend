@@ -84,9 +84,11 @@ test("validarMatriz rechaza permisos inexistentes, roles faltantes y editar sin 
   assert.ok(!validarMatriz(sinVer).error, "sin ver ni editar es válido");
 });
 
-test("«a quién puede dar permisos»: de fábrica los roles 2 a 4 solo a operadores y el 1 a cualquiera", () => {
+test("«a quién puede dar permisos»: de fábrica el jefe invita a otros jefes y a operadores (no al Responsable); los operadores, a operadores; el 1, a cualquiera", () => {
   assert.ok(puedeDarPermisosA(permisosPorDefecto(2), 3) && puedeDarPermisosA(permisosPorDefecto(2), 4));
-  assert.ok(!puedeDarPermisosA(permisosPorDefecto(2), 2) && !puedeDarPermisosA(permisosPorDefecto(2), 1));
+  assert.ok(puedeDarPermisosA(permisosPorDefecto(2), 2), "un jefe puede invitar a otro jefe");
+  assert.ok(!puedeDarPermisosA(permisosPorDefecto(2), 1), "pero no al Responsable COR");
+  assert.ok(!puedeDarPermisosA(permisosPorDefecto(3), 2), "un operador no invita jefes");
   assert.ok([1, 2, 3, 4].every((r) => puedeDarPermisosA(permisosPorDefecto(1), r)));
   // un subordinado al que se le permite dar permisos a jefes de turno
   const abierto = resolverPermisos(3, [{ rol_id: 3, permiso: "compartir_con.2", permitido: true }]);

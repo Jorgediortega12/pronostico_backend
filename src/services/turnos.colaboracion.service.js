@@ -117,11 +117,19 @@ export default class TurnosColaboracionService {
     const { m, fila, ctx, permisos } = await this.#tarea(session, usuarioCod, claveModulo, id);
     const yo = Number(ctx.usuario.usuario_cod);
     const compartir = puedeCompartir({ rolId: ctx.usuario.rol_id, permisosRol: ctx.usuario.permisos, usuarioCod: yo, fila, concedidos: permisos.concedidos });
-    const concesiones = await this.#concesiones(session, m.clave, Number(fila.id));
+    const pleno = puedeAbrirATodos({ rolId: ctx.usuario.rol_id, permisosRol: ctx.usuario.permisos, usuarioCod: yo, fila });
+    // Quien colabora (por «delegar») solo cambia lo que él mismo agregó; el responsable y quien tiene acceso total, todo.
+    const concesiones = (await this.#concesiones(session, m.clave, Number(fila.id))).map((c) => ({ ...c, puedo_cambiar: compartir && (pleno || c.otorgado_por?.cod === yo) }));
+    const nombres = await datos.filas(session, q.nombresDe, [[fila.usuariocrear_id, fila.usuariorecibetur_id].filter((x) => x != null).map(Number)]);
+    const persona = (cod) => (cod == null ? null : { cod: Number(cod), nombre: nombres.find((n) => Number(n.cod) === Number(cod))?.nombre ?? "(ya no existe)" });
     return {
       modulo: m.clave,
       id: Number(fila.id),
       restringida: permisos.restringida,
+      // El responsable es quien la tiene a cargo ahora (si se transfirió) o, si no, quien la creó. Invitar a otros no cambia quién es.
+      creador: persona(fila.usuariocrear_id),
+      responsable: persona(fila.usuariorecibetur_id ?? fila.usuariocrear_id),
+      soy_responsable: esDuenio(fila, yo),
       puede_compartir: compartir,
       // Dejar la tarea abierta a todos solo lo hace el Responsable COR o el jefe de turno dueño de la tarea (no quien solo recibió «delegar»).
       puede_abrir: puedeAbrirATodos({ rolId: ctx.usuario.rol_id, permisosRol: ctx.usuario.permisos, usuarioCod: yo, fila }),
@@ -147,31 +155,78 @@ export default class TurnosColaboracionService {
     if (!body.restringida && !pleno) throw errorHttp(403, "Solo el Responsable COR o el jefe de turno de la tarea pueden dejarla abierta a todos.");
 
     const candidatos = await this.#candidatos(session, ctx, fila);
-    const nuevas = body.restringida ? this.#concesionesDe(body.concesiones, candidatos) : [];
     const antes = await this.#concesiones(session, m.clave, Number(fila.id));
-    // Quien solo puede delegar no ve a todos: lo que ya había para personas o equipos que no puede elegir se conserva.
-    const elegibles = (c) => (c.tipo === "persona" ? candidatos.personas.some((p) => p.cod === c.id) : candidatos.equipos.some((e) => e.id === c.id));
-    const conservadas = pleno ? [] : antes.filter((c) => !elegibles(c)).map((c) => ({ tipo: c.tipo, id: c.id, permisos: c.permisos }));
-    const finales = [...conservadas, ...nuevas];
+    const par = (c) => `${c.tipo}:${c.id}`;
+    const previas = new Map(antes.map((c) => [par(c), c]));
+    const mismosPermisos = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+
+    // Lo que no cambia se acepta tal cual (la pantalla devuelve la lista completa, también lo que agregó otra persona) y solo se valida lo nuevo o
+    // modificado. Quien colabora (por «delegar») solo cambia lo que él mismo agregó: si intenta cambiar lo de otra persona, se rechaza.
+    const lista = Array.isArray(body.concesiones) ? body.concesiones : [];
+    if (lista.length > MAX_CONCESIONES) throw errorHttp(400, `Una tarea admite permisos para hasta ${MAX_CONCESIONES} personas o equipos.`);
+    const pedidosDe = (c) => (c.plantilla !== undefined ? PLANTILLAS[c.plantilla]?.permisos : normalizarPermisos(c.permisos).permisos);
+    const vistas = new Set();
+    const sinCambios = [];
+    const porValidar = [];
+    for (const c of lista) {
+      const k = `${c?.tipo}:${Number(c?.id)}`;
+      if (vistas.has(k)) throw errorHttp(400, "Una persona o equipo está repetido en la lista.");
+      vistas.add(k);
+      const previa = previas.get(k);
+      const pedidos = previa ? pedidosDe(c) : null;
+      const igual = Boolean(previa && pedidos && mismosPermisos([...pedidos], previa.permisos));
+      if (previa && !pleno && previa.otorgado_por?.cod !== yo) {
+        if (!igual) throw errorHttp(409, `${previa.nombre} ya tiene permisos dados por ${previa.otorgado_por?.nombre ?? "otra persona"}; solo esa persona o el responsable de la tarea pueden cambiarlos.`);
+        continue; // de otra persona y sin cambios: se conserva más abajo
+      }
+      if (igual) sinCambios.push({ tipo: previa.tipo, id: previa.id, permisos: previa.permisos });
+      else porValidar.push(c);
+    }
+    const nuevas = body.restringida ? [...sinCambios, ...this.#concesionesDe(porValidar, candidatos)] : [];
+
+    // Cada fila conserva quién la agregó y cuándo (lo nuevo lo agrega quien guarda).
+    const conOrigen = (c) => {
+      const previa = previas.get(par(c));
+      return { tipo: c.tipo, id: c.id, permisos: c.permisos, otorgado_por: previa?.otorgado_por?.cod ?? yo, fecha: previa?.fecha ?? null };
+    };
+    const ajenas = pleno ? [] : antes.filter((c) => c.otorgado_por?.cod !== yo).map((c) => ({ tipo: c.tipo, id: c.id, permisos: c.permisos, otorgado_por: c.otorgado_por?.cod ?? null, fecha: c.fecha }));
+    let finales = body.restringida ? [...ajenas, ...nuevas.map(conOrigen)] : [];
+
+    // Si se quita a una persona, también se quita a quienes ella agregó (y a los que estos agregaron).
+    const clavesFinales = new Set(finales.map(par));
+    const personasQuitadas = new Set(antes.filter((c) => c.tipo === "persona" && !clavesFinales.has(par(c))).map((c) => c.id));
+    const cascada = [];
+    for (let hubo = true; hubo; ) {
+      hubo = false;
+      for (const f of [...finales]) {
+        if (f.otorgado_por != null && f.otorgado_por !== yo && personasQuitadas.has(Number(f.otorgado_por))) {
+          finales = finales.filter((x) => x !== f);
+          cascada.push(f);
+          if (f.tipo === "persona") personasQuitadas.add(f.id);
+          hubo = true;
+        }
+      }
+    }
+    const quitadosPorCascada = cascada.map((f) => ({ tipo: f.tipo, id: f.id, nombre: previas.get(par(f))?.nombre ?? "(ya no existe)" }));
     const conPermisoAntes = (await datos.filas(session, consultaConPermiso, [m.clave, Number(fila.id)])).map((r) => Number(r.cod));
 
     await base.transaccion(session, async (con) => {
       await datos.ejecutar(con, q.borrarConcesiones, [m.clave, Number(fila.id)]);
       if (body.restringida) {
         await datos.ejecutar(con, q.restringir, [m.clave, Number(fila.id), yo]);
-        for (const c of finales) await datos.ejecutar(con, q.insertarConcesion, [m.clave, Number(fila.id), c.tipo, c.id, c.permisos, yo]);
+        for (const c of finales) await datos.ejecutar(con, q.insertarConcesion, [m.clave, Number(fila.id), c.tipo, c.id, c.permisos, c.otorgado_por ?? yo, c.fecha ?? null]);
       } else {
         await datos.ejecutar(con, q.abrir, [m.clave, Number(fila.id)]);
       }
       const despues = body.restringida ? await this.#concesiones(con, m.clave, Number(fila.id)) : [];
       await base.insertAuditoria(con, {
         usuarioCod: yo, rolId: usuario.rol_id, accion: "permisos", modulo: m.clave, registroId: Number(fila.id),
-        detalle: { restringida: { antes: permisos.restringida, despues: body.restringida }, concesiones: { antes: this.#paraAuditoria(antes), despues: this.#paraAuditoria(despues) } },
+        detalle: { restringida: { antes: permisos.restringida, despues: body.restringida }, concesiones: { antes: this.#paraAuditoria(antes), despues: this.#paraAuditoria(despues) }, ...(quitadosPorCascada.length ? { quitados_por_cascada: quitadosPorCascada } : {}) },
       });
     });
     const conPermisoDespues = body.restringida ? (await datos.filas(session, consultaConPermiso, [m.clave, Number(fila.id)])).map((r) => Number(r.cod)) : [];
     notificaciones.permisos(session, { actor: usuario, m, fila, antes: conPermisoAntes, despues: conPermisoDespues, restringida: body.restringida });
-    return this.acceso(session, usuarioCod, claveModulo, id);
+    return { ...(await this.acceso(session, usuarioCod, claveModulo, id)), quitados_por_cascada: quitadosPorCascada };
   };
 
   /** Tareas pendientes que otra persona me compartió (restringidas, con algún permiso para mí), de todos los módulos. */
@@ -277,6 +332,8 @@ export default class TurnosColaboracionService {
       nombre: c.nombre ?? "(ya no existe)",
       permisos: c.permisos,
       plantilla: plantillaDe(c.permisos),
+      otorgado_por: c.otorgado_por == null ? null : { cod: Number(c.otorgado_por), nombre: c.otorgado_por_nombre ?? "(ya no existe)" },
+      fecha: c.fecha,
     }));
 
   #paraAuditoria = (lista) => lista.map((c) => ({ tipo: c.tipo, id: c.id, nombre: c.nombre, permisos: c.permisos }));

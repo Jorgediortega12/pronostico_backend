@@ -75,3 +75,11 @@ test("esSubordinado: rol 1 elige a cualquiera; el jefe y quien recibió «delega
   assert.equal(esSubordinado(3, 2), false);
   assert.equal(esSubordinado(4, 1), false);
 });
+
+test("plantilla Co-responsable: trabaja la tarea y puede sumar a su equipo (delegar), pero no la transfiere", () => {
+  assert.deepEqual([...PLANTILLAS.coresponsable.permisos], ["ver", "editar", "finalizar", "historial", "delegar"]);
+  assert.ok(!PLANTILLAS.coresponsable.permisos.includes("transferir"));
+  // Con esos permisos otro jefe puede compartir la tarea, pero no dejarla abierta a todos (eso es del responsable).
+  assert.ok(puedeCompartir({ rolId: 2, usuarioCod: 11, fila: tarea, concedidos: [[...PLANTILLAS.coresponsable.permisos]] }));
+  assert.equal(plantillaDe(PLANTILLAS.coresponsable.permisos), "coresponsable");
+});

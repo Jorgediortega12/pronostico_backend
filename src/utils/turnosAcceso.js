@@ -23,6 +23,8 @@ export const ETIQUETA_PERMISO = Object.freeze({
 export const PLANTILLAS = Object.freeze({
   solo_lectura: { nombre: "Solo lectura", permisos: Object.freeze(["ver", "historial"]) },
   colaborador: { nombre: "Colaborador", permisos: Object.freeze(["ver", "editar", "finalizar", "historial"]) },
+  // Para invitar a otro jefe de turno: trabaja la tarea y puede sumar a su propio equipo, pero no la transfiere (el responsable sigue siendo quien la tiene a cargo).
+  coresponsable: { nombre: "Co-responsable", permisos: Object.freeze(["ver", "editar", "finalizar", "historial", "delegar"]) },
   coordinador: { nombre: "Coordinador", permisos: PERMISOS_TAREA },
 });
 
