@@ -52,3 +52,24 @@ export const destinatariosDeAviso = ({ creador, receptor, conPermiso = [], actor
   set.delete(Number(actor));
   return [...set];
 };
+
+/** Tiempo (ms) que una persona sigue «en línea» sin que su pantalla dé señal (el flujo en vivo da una cada ~25 s). */
+export const EN_LINEA_TTL_MS = 70000;
+
+/** Clave de quiénes están en línea en una empresa. */
+export const claveEnLinea = (empresa) => `turnos:en-linea:${empresa}`;
+
+/**
+ * Quién está en línea y a quién se vio por última vez. entradas: { cod: { abierto, t } } (abierto = tiene el módulo abierto; t = última señal).
+ * Una persona está en línea si tiene el módulo abierto y su última señal es reciente. El resto queda con la hora en que se la vio por última vez.
+ */
+export const estadoEnLinea = (entradas, ahora = Date.now(), ttl = EN_LINEA_TTL_MS) => {
+  const enLinea = [];
+  const visto = {};
+  for (const [cod, e] of Object.entries(entradas ?? {})) {
+    if (!e || !Number.isFinite(Number(e.t))) continue;
+    if (e.abierto && ahora - Number(e.t) <= ttl) enLinea.push(Number(cod));
+    else visto[Number(cod)] = Number(e.t);
+  }
+  return { en_linea: enLinea.sort((a, b) => a - b), visto };
+};

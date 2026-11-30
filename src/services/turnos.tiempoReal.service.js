@@ -1,10 +1,11 @@
 import client from "../loaders/redis.js";
 import Logger from "../helpers/logger.js";
-import { PRESENCIA_TTL_MS, cambioDePresencia, clavePresencia, leCorresponde, vigentes } from "../utils/turnosEventos.js";
+import { EN_LINEA_TTL_MS, PRESENCIA_TTL_MS, cambioDePresencia, claveEnLinea, clavePresencia, estadoEnLinea, leCorresponde, vigentes } from "../utils/turnosEventos.js";
 
 const CANAL = "turnos:eventos";
 const LATIDO_MS = 25000; // un comentario SSE cada tanto mantiene viva la conexión a través de proxies y balanceadores
 const REINTENTO_REDIS_MS = 30000;
+const GRACIA_DESCONEXION_MS = 4000; // al recargar la página la conexión se cae y vuelve en segundos: no debe verse como «se fue»
 
 /** Una empresa = una base de datos: los eventos y la presencia nunca cruzan de una a otra. */
 export const empresaDe = (session) => `${session.host}:${session.basededatos}`;
@@ -27,6 +28,7 @@ export default class TurnosTiempoReal {
 
   #conexiones = new Map(); // empresa -> Set<{ cod, rol_id, res }>
   #presenciaLocal = new Map(); // clave -> { cod: { nombre, editando, t } }
+  #lineaLocal = new Map(); // empresa -> { cod: { abierto, t } } (solo cuando no hay Redis)
   #suscriptor = null;
   #suscrito = false;
   #intentoRedis = 0;
@@ -57,17 +59,27 @@ export default class TurnosTiempoReal {
     this.#conexiones.get(empresa).add(conexion);
     this.#enviar(conexion, { tipo: "listo", suscrito_redis: this.#suscrito });
 
+    this.#marcarEnLinea(session, conexion.cod, true).catch(() => {});
     const latido = setInterval(() => {
       try {
         res.write(":\n\n");
       } catch {
         /* la conexión ya se cerró: 'close' la limpia */
       }
+      this.#marcarEnLinea(session, conexion.cod, true).catch(() => {}); // la señal que mantiene a la persona «en línea»
     }, LATIDO_MS);
+    let cerrada = false;
     const cerrar = () => {
+      if (cerrada) return;
+      cerrada = true;
       clearInterval(latido);
       this.#conexiones.get(empresa)?.delete(conexion);
       if (this.#conexiones.get(empresa)?.size === 0) this.#conexiones.delete(empresa);
+      // Si no vuelve a conectarse en unos segundos (otra pestaña o la misma recargada), se la da por fuera de línea.
+      setTimeout(() => {
+        const sigue = [...(this.#conexiones.get(empresa) ?? [])].some((c) => c.cod === conexion.cod);
+        if (!sigue) this.#marcarEnLinea(session, conexion.cod, false).catch(() => {});
+      }, GRACIA_DESCONEXION_MS).unref?.();
     };
     req.on("close", cerrar);
     res.on("error", cerrar);
@@ -146,6 +158,53 @@ export default class TurnosTiempoReal {
     this.#suscriptor = null;
     this.#suscrito = false;
     this.#intentoRedis = 0;
+  };
+
+  // ── En línea ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+  /**
+   * Quién está en línea ahora (tiene el módulo abierto) y a quién se vio por última vez y cuándo.
+   * Con Redis lo ven todas las instancias; sin Redis, solo las conexiones de esta. Siempre se cuentan las conexiones abiertas aquí.
+   */
+  enLinea = async (session) => {
+    const empresa = empresaDe(session);
+    const entradas = await this.#leerLinea(empresa);
+    for (const c of this.#conexiones.get(empresa) ?? []) entradas[c.cod] = { abierto: true, t: Date.now() };
+    return estadoEnLinea(entradas);
+  };
+
+  /** Anota que la persona abrió o cerró el módulo. Si su estado cambió, avisa a todas las pantallas abiertas de la empresa. */
+  #marcarEnLinea = async (session, cod, abierto) => {
+    const empresa = empresaDe(session);
+    const previa = (await this.#leerLinea(empresa))[cod];
+    const estabaEnLinea = Boolean(previa?.abierto) && Date.now() - Number(previa.t) <= EN_LINEA_TTL_MS;
+    const t = Date.now();
+    await this.#escribirLinea(empresa, cod, { abierto, t });
+    if (estabaEnLinea !== abierto) await this.publicar(session, { tipo: "en_linea", cod: Number(cod), en_linea: abierto, t }, { todos: true });
+  };
+
+  #leerLinea = async (empresa) => {
+    if (client.isReady) {
+      try {
+        const crudo = await client.hGetAll(claveEnLinea(empresa));
+        return Object.fromEntries(Object.entries(crudo ?? {}).map(([cod, valor]) => [cod, JSON.parse(valor)]));
+      } catch (err) {
+        Logger.error(`[turnos.tiempoReal] no se pudo leer quién está en línea en Redis: ${err.message}`);
+      }
+    }
+    return { ...(this.#lineaLocal.get(empresa) ?? {}) };
+  };
+
+  #escribirLinea = async (empresa, cod, valor) => {
+    if (client.isReady) {
+      try {
+        await client.hSet(claveEnLinea(empresa), String(cod), JSON.stringify(valor));
+        await client.expire(claveEnLinea(empresa), 60 * 60 * 24 * 14); // la última vez que se vio a alguien se conserva dos semanas
+        return;
+      } catch (err) {
+        Logger.error(`[turnos.tiempoReal] no se pudo guardar quién está en línea en Redis: ${err.message}`);
+      }
+    }
+    this.#lineaLocal.set(empresa, { ...(this.#lineaLocal.get(empresa) ?? {}), [cod]: valor });
   };
 
   // ── Presencia ────────────────────────────────────────────────────────────────────────────────────────────────────────

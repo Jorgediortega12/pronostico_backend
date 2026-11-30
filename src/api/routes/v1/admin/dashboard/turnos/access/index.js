@@ -341,6 +341,15 @@ export const eventosEnVivo = async (req, res) => {
   }
 };
 
+/** Quién está en línea (tiene el módulo abierto) y a quién se vio por última vez. Lo ven quienes ya usan el módulo. */
+export const enLinea = async (req, res) => {
+  try {
+    await service.usuarioModulo(req.user.session, usuario(req)); // solo quien ya tiene acceso al módulo
+    return SuccessResponse(res, await tiempoReal.enLinea(req.user.session), "En línea");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.enLinea");
+  }
+};
 export const avisosListar = colabora("avisos", "Avisos", (s, u) => notificaciones.listar(s, u));
 export const avisosLeidos = colabora("avisosLeidos", "Avisos marcados como leídos", (s, u, r) => notificaciones.marcarLeidos(s, u, r.body?.ids));
 export const presenciaFijar = colabora("presencia", "Presencia", (s, u, r) => colaboracion.presencia(s, u, r.params.modulo, r.params.id, r.body));

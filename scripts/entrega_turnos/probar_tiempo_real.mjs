@@ -114,8 +114,11 @@ if (hayRedis) {
   await caso("con Redis, un evento publicado llega a las conexiones y también a otra instancia suscrita al canal", async () => {
     const otraInstancia = client.duplicate();
     await otraInstancia.connect();
-    const recibidos = [];
-    await otraInstancia.subscribe("turnos:eventos", (m) => recibidos.push(JSON.parse(m)));
+    const recibidos = []; // solo los de esta prueba: por el canal también pasan los avisos de «en línea» de las conexiones que se abren y cierran
+    await otraInstancia.subscribe("turnos:eventos", (m) => {
+      const x = JSON.parse(m);
+      if (x.evento?.tipo === "por_redis") recibidos.push(x);
+    });
     await hub.publicar(S, { tipo: "por_redis", n: 1 }, { usuarios: [jefe] });
     assert.ok(await esperar(() => cJefe.de("por_redis").length === 1), "la conexión local lo recibe por la suscripción");
     assert.equal(cO1.de("por_redis").length, 0, "solo a quien corresponde");

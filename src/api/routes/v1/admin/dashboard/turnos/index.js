@@ -35,6 +35,7 @@ export default function () {
 
   // Tiempo real: flujo de eventos abierto (SSE) y avisos guardados (los que llegaron con la pantalla cerrada también se ven).
   router.get("/eventos", controllers.eventosEnVivo);
+  router.get("/en-linea", controllers.enLinea); // quién está en línea y a quién se vio por última vez
   router.get("/avisos", controllers.avisosListar);
   router.post("/avisos/leidos", controllers.avisosLeidos);
 

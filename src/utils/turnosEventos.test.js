@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PRESENCIA_TTL_MS, cambioDePresencia, clavePresencia, destinatariosDeAviso, leCorresponde, textoDeCambio, textoDeCompartida, textoDeTransferencia, vigentes } from "./turnosEventos.js";
+import { EN_LINEA_TTL_MS, PRESENCIA_TTL_MS, cambioDePresencia, claveEnLinea, estadoEnLinea, clavePresencia, destinatariosDeAviso, leCorresponde, textoDeCambio, textoDeCompartida, textoDeTransferencia, vigentes } from "./turnosEventos.js";
 
 const ana = { cod: 10, rol_id: 3 };
 const jefe = { cod: 20, rol_id: 2 };
@@ -61,4 +61,22 @@ test("clavePresencia es estable y no mezcla empresas ni tareas", () => {
   assert.equal(clavePresencia("h:db", "eventos", "5"), clavePresencia("h:db", "eventos", 5));
   assert.notEqual(clavePresencia("h:db1", "eventos", 5), clavePresencia("h:db2", "eventos", 5));
   assert.notEqual(clavePresencia("h:db", "eventos", 5), clavePresencia("h:db", "eventos", 6));
+});
+
+test("estadoEnLinea: en línea solo con el módulo abierto y señal reciente; el resto queda con su última vez", () => {
+  const ahora = 1_000_000;
+  const r = estadoEnLinea(
+    {
+      12: { abierto: true, t: ahora - 1000 }, // en línea
+      11: { abierto: true, t: ahora - EN_LINEA_TTL_MS - 1 }, // dejó de dar señal (cerró sin avisar)
+      14: { abierto: false, t: ahora - 5000 }, // cerró el módulo
+      13: { abierto: true, t: ahora - EN_LINEA_TTL_MS }, // justo en el límite: sigue en línea
+      15: { abierto: true, t: "mal" }, // dato dañado: se ignora
+    },
+    ahora,
+  );
+  assert.deepEqual(r.en_linea, [12, 13]);
+  assert.deepEqual(r.visto, { 11: ahora - EN_LINEA_TTL_MS - 1, 14: ahora - 5000 });
+  assert.deepEqual(estadoEnLinea(undefined, ahora), { en_linea: [], visto: {} });
+  assert.match(claveEnLinea("h:db"), /^turnos:en-linea:h:db$/);
 });
