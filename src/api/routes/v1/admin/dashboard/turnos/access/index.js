@@ -322,6 +322,8 @@ export const equiposListar = colabora("equipos", "Equipos", (s, u) => colaboraci
 export const equipoCrear = colabora("equipoCrear", "Equipo creado", (s, u, r) => colaboracion.equipoCrear(s, u, r.body));
 export const equipoEditar = colabora("equipoEditar", "Equipo actualizado", (s, u, r) => colaboracion.equipoEditar(s, u, r.params.id, r.body));
 export const equipoEliminar = colabora("equipoEliminar", "Equipo eliminado", (s, u, r) => colaboracion.equipoEliminar(s, u, r.params.id));
+/** Antes de crear una tarea: si la persona puede darle permisos a otros y a quiénes (para elegirlos en el formulario). */
+export const colaboracionNueva = colabora("preparar", "Colaboración de la tarea nueva", (s, u, r) => colaboracion.preparar(s, u, r.params.modulo, r.query));
 export const accesoTarea = colabora("acceso", "Acceso a la tarea", (s, u, r) => colaboracion.acceso(s, u, r.params.modulo, r.params.id));
 export const accesoTareaGuardar = colabora("accesoGuardar", "Acceso a la tarea actualizado", (s, u, r) => colaboracion.accesoGuardar(s, u, r.params.modulo, r.params.id, r.body));
 export const historialTarea = colabora("historial", "Historial de la tarea", (s, u, r) => colaboracion.historial(s, u, r.params.modulo, r.params.id));

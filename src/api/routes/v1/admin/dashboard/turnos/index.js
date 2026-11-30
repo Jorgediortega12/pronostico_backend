@@ -18,6 +18,7 @@ export default function () {
   router.get("/modulos", controllers.modulos);
   router.get("/registros/:modulo", controllers.listarRegistros);
   router.get("/registros/:modulo/sugerencias", controllers.sugerenciasRegistro); // antes de /:id
+  router.get("/registros/:modulo/colaboracion", controllers.colaboracionNueva); // a quién se le puede dar permiso al crear la tarea (antes de /:id)
   router.get("/registros/:modulo/:id", controllers.obtenerRegistro);
   router.post("/registros/:modulo", controllers.crearRegistro);
   router.put("/registros/:modulo/:id", controllers.actualizarRegistro);

@@ -320,6 +320,30 @@ await caso("eliminar un equipo quita sus permisos en las tareas", async () => {
   assert.equal(a.concesiones.length, 0);
 });
 
+console.log("\nPermisos al crear la tarea (preparar)");
+await caso("un jefe de turno puede darle permisos a otros desde el formulario: ve a quién, las plantillas y los permisos", async () => {
+  const p = await col.preparar(S, jefe, M, { zona_id: ZONA });
+  assert.equal(p.puede_compartir, true);
+  assert.ok(p.candidatos.personas.length > 0, "tiene personas a quienes darle permiso");
+  assert.ok(p.candidatos.personas.every((x) => x.cod !== jefe), "no se ofrece a sí mismo");
+  assert.ok(p.plantillas.some((x) => x.clave === "colaborador") && p.permisos.some((x) => x.clave === "editar"));
+});
+await caso("un operador no puede compartir: no se le ofrece a nadie", async () => {
+  const p = await col.preparar(S, o1, M, { zona_id: ZONA });
+  assert.equal(p.puede_compartir, false);
+  assert.deepEqual(p.candidatos, { personas: [], equipos: [] });
+});
+await caso("lo que se ofrece al crear sirve para guardar el acceso de la tarea ya creada", async () => {
+  const p = await col.preparar(S, jefe, M, { zona_id: ZONA });
+  const elegido = p.candidatos.personas.find((x) => x.cod === o3) ?? p.candidatos.personas[0];
+  const N = await crear(jefe, `${TAG} PREPARAR`);
+  const g = await col.accesoGuardar(S, jefe, M, N.id, { restringida: true, concesiones: [{ tipo: "persona", id: elegido.cod, plantilla: "colaborador" }] });
+  assert.equal(g.concesiones.length, 1);
+  assert.equal(g.concesiones[0].id, elegido.cod);
+});
+await falla("una zona fuera de su alcance no se acepta (403)", () => col.preparar(S, o1, M, { zona_id: 999999 }), 403);
+await falla("un módulo que no existe responde 404", () => col.preparar(S, jefe, "no_existe", { zona_id: ZONA }), 404);
+
 // Limpieza: las tareas de esta prueba dejan de ser restringidas (si no, las demás pruebas no las verían y sus conteos cambiarían).
 // Se filtra por la marca de esta corrida; las filas de las tareas quedan como las de las otras pruebas.
 await q(`DELETE FROM "SphaerAI_turnos_tarea_permiso" WHERE modulo='${M}' AND registro_id IN (SELECT id FROM ${"\"SphaerAI_turnos_rtu_perturbadas\""} WHERE subestacion='ZZ COLAB ${TAG}')`);

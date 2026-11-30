@@ -142,6 +142,27 @@ export default class TurnosColaboracionService {
   };
 
   /**
+   * Antes de crear una tarea: ¿puede la persona darle permisos a otros y a quiénes?, para elegirlos desde el formulario de creación.
+   * La tarea todavía no existe: se evalúa como si la fuera a crear esta persona en esa zona. consulta: { zona_id }.
+   */
+  preparar = async (session, usuarioCod, claveModulo, consulta = {}) => {
+    modulo(claveModulo); // un módulo desconocido responde 404
+    const ctx = await turnos.baseDeUsuario(session, usuarioCod);
+    const yo = Number(ctx.usuario.usuario_cod);
+    const bruto = consulta.zona_id;
+    const zonaId = bruto == null || bruto === "" || Number(bruto) === 0 ? null : Number(bruto);
+    if (!permiteAlcance(ctx.alcance, zonaId, null)) throw errorHttp(403, "No puedes operar en esa zona.");
+    const fila = { id: 0, zona_id: zonaId, usuariocrear_id: yo, usuariorecibetur_id: null };
+    const compartir = puedeCompartir({ rolId: ctx.usuario.rol_id, permisosRol: ctx.usuario.permisos, usuarioCod: yo, fila });
+    return {
+      puede_compartir: compartir,
+      candidatos: compartir ? await this.#candidatos(session, ctx, fila) : { personas: [], equipos: [] },
+      plantillas: Object.entries(PLANTILLAS).map(([k, p]) => ({ clave: k, nombre: p.nombre, permisos: [...p.permisos] })),
+      permisos: PERMISOS_TAREA.map((p) => ({ clave: p, etiqueta: ETIQUETA_PERMISO[p] })),
+    };
+  };
+
+  /**
    * Cambia quién ve y opera una tarea. body: { restringida, concesiones: [{ tipo: "persona"|"equipo", id, plantilla? | permisos? }] }.
    * Reemplaza la lista. Quien solo tiene «delegar» no puede abrir la tarea a todos ni quitar a quienes no puede elegir.
    */
