@@ -61,6 +61,7 @@ export const listar = (m, f) => {
   const donde = ["r.estado <> -1"];
 
   donde.push(f.zonaId === null ? "r.zona_id IS NULL" : `(r.zona_id = ${p(f.zonaId)} OR r.zona_id IS NULL)`);
+  if (f.seccionId != null) donde.push(`(r.seccion_id = ${p(f.seccionId)} OR r.seccion_id IS NULL)`);
   if (f.visiblePara != null) donde.push(condicionVisible(m, p(f.visiblePara)));
 
   if (f.estado === "1") donde.push("r.estado = 1");

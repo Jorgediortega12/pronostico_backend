@@ -111,6 +111,23 @@ await caso("un usuario con asignación sí puede iniciar en la suya", async () =
   const r = await service.iniciarTurno(S, Number(conAsig), { zona_id: 2, seccion_id: 3, turno_id: Number(turnoTarde) }, AHORA);
   assert.equal(r.seccion_id, 3);
 });
+await caso("con el permiso «varias zonas» (rol 1) se inician dos zonas/secciones a la vez: la primera queda activa y se devuelven todas", async () => {
+  const antes = await auditorias(rol1);
+  const r = await service.iniciarTurno(S, Number(rol1), { areas: [{ zona_id: 2, seccion_id: 3 }, { zona_id: 2, seccion_id: 4 }, { zona_id: 2, seccion_id: 3 }], turno_id: Number(turnoTarde) }, AHORA);
+  assert.equal(r.zona_id, 2);
+  assert.equal(r.seccion_id, 3, "la primera queda activa");
+  assert.deepEqual(r.areas, [{ zona_id: 2, seccion_id: 3 }, { zona_id: 2, seccion_id: 4 }], "sin repetidas");
+  assert.equal(await auditorias(rol1), antes + 1);
+  const f = (await q(`SELECT detalle FROM "SphaerAI_turnos_auditoria" WHERE accion='inicio_turno' AND usuario_cod=${Number(rol1)} ORDER BY id DESC LIMIT 1`))[0];
+  assert.equal(f.detalle.areas.length, 2, "la auditoría guarda todas las áreas");
+});
+await caso("una sola zona y sección sigue devolviendo la lista de áreas con una", async () => {
+  const r = await service.iniciarTurno(S, Number(rol1), { zona_id: 2, seccion_id: 3, turno_id: Number(turnoTarde) }, AHORA);
+  assert.deepEqual(r.areas, [{ zona_id: 2, seccion_id: 3 }]);
+});
+await rechaza("sin el permiso «varias zonas» (operador) no se pueden elegir dos áreas (403)", rol3, { areas: [{ zona_id: 2, seccion_id: 3 }, { zona_id: 2, seccion_id: 4 }], turno_id: Number(turnoTarde) }, 403);
+await rechaza("si una de las áreas no es válida, no se inicia ninguna (403)", rol1, { areas: [{ zona_id: 2, seccion_id: 3 }, { zona_id: 2, seccion_id: 99999 }], turno_id: Number(turnoTarde) }, 403);
+await rechaza("más áreas que el máximo se rechazan (400)", rol1, { areas: Array.from({ length: 31 }, (_, i) => ({ zona_id: 2, seccion_id: 1000 + i })), turno_id: Number(turnoTarde) }, 400);
 await rechaza("un turno que no existe se rechaza (400)", rol1, { zona_id: zonaSec.zona, seccion_id: zonaSec.seccion, turno_id: 9999 }, 400);
 await rechaza("una zona con secciones exige elegir la sección (400)", rol1, { zona_id: zonaSec.zona, seccion_id: null, turno_id: Number(turnoTarde) }, 400);
 await rechaza("una sección que no pertenece a la zona se rechaza (403)", rol1, { zona_id: zonaSec.zona, seccion_id: 99999, turno_id: Number(turnoTarde) }, 403);

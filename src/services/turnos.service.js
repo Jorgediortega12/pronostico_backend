@@ -1,5 +1,6 @@
 import TurnosModel from "../models/turnos.model.js";
 import { MODULOS } from "../utils/turnosModulos.js";
+import { MAX_AREAS, normalizarAreas } from "../utils/turnosAreas.js";
 import { permisosDeRolEnEmpresa } from "./turnos.permisosRol.js";
 import { NOMBRE_ROL, turnoVigente, construirAlcance, permiteAlcance, finDelTurno, minutosEnBogota } from "../utils/turnosPermisos.js";
 
@@ -75,23 +76,30 @@ export default class TurnosService {
 
   /**
    * Inicio de turno (una vez por turno): la persona confirma en qué zona, sección y turno va a trabajar.
-   * Se valida contra lo que su rol/asignaciones permiten (no se confía en la pantalla), se registra en la auditoría
-   * y se devuelve cuándo vence (fin de ese turno, hora de Colombia). 0 o vacío = "sin asignar" (NULL), como en el original.
+   * Quien tiene el permiso «varias zonas» puede elegir más de una zona/sección (seleccion.areas); la primera queda activa y la pantalla cambia
+   * entre ellas sin volver a iniciar el turno. Se valida cada una contra lo que su rol/asignaciones permiten (no se confía en la pantalla),
+   * se registra en la auditoría y se devuelve cuándo vence (fin de ese turno, hora de Colombia). 0 o vacío = "sin asignar" (NULL), como en el original.
    */
   iniciarTurno = async (session, usuarioCod, seleccion, ahora = new Date()) => {
     const { usuario, alcance, turnos } = await this.baseDeUsuario(session, usuarioCod);
-    const { zonaId, seccionId, turno } = this.validarSeleccion({ alcance, turnos }, seleccion);
+    const pedidas = normalizarAreas(seleccion);
+    if (pedidas.length > MAX_AREAS) throw errorHttp(400, `Puedes elegir hasta ${MAX_AREAS} zonas y secciones a la vez.`);
+    if (pedidas.length > 1 && !usuario.permisos.has("turno.varias_zonas")) throw errorHttp(403, "Tu rol inicia el turno en una sola zona y sección.");
+    const validadas = pedidas.map((a) => this.validarSeleccion({ alcance, turnos }, { ...a, turno_id: seleccion.turno_id }));
+    const { zonaId, seccionId, turno } = validadas[0];
+    const areas = validadas.map((v) => ({ zona_id: v.zonaId, seccion_id: v.seccionId }));
 
     const venceEn = finDelTurno(turno, ahora);
     await model.insertAuditoria(session, {
       usuarioCod: Number(usuario.usuario_cod),
       rolId: usuario.rol_id,
       accion: "inicio_turno",
-      detalle: { zona_id: zonaId, seccion_id: seccionId, turno_id: turno.id, turno: turno.nombre, vence_en: venceEn.toISOString() },
+      detalle: { zona_id: zonaId, seccion_id: seccionId, ...(areas.length > 1 ? { areas } : {}), turno_id: turno.id, turno: turno.nombre, vence_en: venceEn.toISOString() },
     });
     return {
       zona_id: zonaId,
       seccion_id: seccionId,
+      areas,
       turno_id: turno.id,
       turno: { id: turno.id, nombre: turno.nombre, hora_inicio: turno.hora_inicio, hora_fin: turno.hora_fin },
       iniciado_en: ahora.toISOString(),

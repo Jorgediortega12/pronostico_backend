@@ -45,6 +45,7 @@ export const CATALOGO_PERMISOS = Object.freeze([
   { clave: "registros.anular", grupo: "registros", etiqueta: "Anular (eliminar) registros", descripcion: "Anular un registro. Solo se deshace con «Volver a habilitar».", roles: SOLO_ROL_1 },
   { clave: "registros.habilitar", grupo: "registros", etiqueta: "Volver a habilitar registros", descripcion: "Dejar de nuevo pendiente un registro resuelto o anulado.", roles: SOLO_ROL_1 },
   { clave: "tareas.revisar", grupo: "turno", etiqueta: "Revisar tareas recibidas", descripcion: "Marcar como revisadas las tareas que le transfirieron.", roles: TODOS },
+  { clave: "turno.varias_zonas", grupo: "turno", etiqueta: "Trabajar en varias zonas y secciones", descripcion: "Al iniciar el turno elige varias zonas y secciones y cambia entre ellas sin volver a iniciar el turno.", roles: ROLES_1_Y_2 },
   { clave: "turno.transferir", grupo: "turno", etiqueta: "Transferir turno", descripcion: "Pasar sus tareas a otra persona al terminar el turno.", roles: TODOS },
   { clave: "entregas.ver", grupo: "turno", etiqueta: "Ver entregas", descripcion: "Consultar las entregas de turno hechas.", roles: TODOS },
   { clave: "consultas.ver", grupo: "informes", etiqueta: "Consultas", descripcion: "Usar las consultas del módulo.", roles: TODOS },

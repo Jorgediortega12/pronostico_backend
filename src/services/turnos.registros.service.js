@@ -195,6 +195,9 @@ export default class TurnosRegistrosService {
 
     const zonaId = idONull(consulta.zona_id);
     if (!permiteAlcance(alcance, zonaId, null)) throw errorHttp(403, "No puedes ver registros de esa zona.");
+    // Con varias zonas y secciones a la vez, la pantalla pide también la sección activa para ver solo lo de esa sección (y lo que no tiene sección).
+    const seccionId = idONull(consulta.seccion_id);
+    if (seccionId !== null && !permiteAlcance(alcance, zonaId, seccionId)) throw errorHttp(403, "No puedes ver registros de esa sección.");
 
     const estado = consulta.estado === undefined || consulta.estado === "" ? "1" : String(consulta.estado);
     if (!["1", "2", "todos"].includes(estado)) throw errorHttp(400, "El estado indicado no es válido.");
@@ -220,6 +223,7 @@ export default class TurnosRegistrosService {
 
     const { filas, total } = await registros.listar(session, m, {
       zonaId,
+      seccionId,
       estado,
       q: consulta.q ? String(consulta.q).trim().slice(0, 100) : "",
       desde: consulta.desde || null,

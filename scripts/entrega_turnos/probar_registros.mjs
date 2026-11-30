@@ -226,6 +226,17 @@ await caso("ofrece los valores ya usados de subestación, sin repetidos ni vací
   assert.equal(new Set(v).size, v.length);
   assert.ok(v.every((x) => x && x.length));
 });
+await caso("filtro por sección (para quien trabaja en varias zonas y secciones): solo lo de esa sección y lo que no tiene sección", async () => {
+  const todo = await svc.listar(S, r1, "eventos", { zona_id: ZONA, limite: 500 });
+  const bol = await svc.listar(S, r1, "eventos", { zona_id: ZONA, seccion_id: SEC_BOLIVAR, limite: 500 });
+  const occ = await svc.listar(S, r1, "eventos", { zona_id: ZONA, seccion_id: SEC_OCC, limite: 500 });
+  assert.ok(bol.filas.every((f) => f.seccion === null || f.seccion.id === SEC_BOLIVAR), "solo Bolívar o sin sección");
+  assert.ok(occ.filas.every((f) => f.seccion === null || f.seccion.id === SEC_OCC), "solo Occidente o sin sección");
+  assert.ok(bol.total <= todo.total && occ.total <= todo.total);
+  assert.equal((await svc.listar(S, r1, "eventos", { zona_id: ZONA, seccion_id: 0 })).total, todo.total, "sección 0 o vacía = sin filtro");
+});
+await falla("pedir una sección que no es de la zona se rechaza (403)", () => svc.listar(S, r3, "eventos", { zona_id: ZONA, seccion_id: 99999 }), 403);
+
 await falla("un campo sin sugerencias responde 404", () => svc.sugerencias(S, r3, "eventos", "observaciones"), 404);
 
 console.log(`\n${process.exitCode ? "HAY FALLAS" : "TODO OK"} (${ok} casos correctos)`);
