@@ -8,6 +8,7 @@ import { permiteAlcance } from "../utils/turnosPermisos.js";
 import { PERMISOS_TAREA, esDuenio, permisosEfectivos, puedeCompartir } from "../utils/turnosAcceso.js";
 import { ACCIONES_QUE_MODIFICAN } from "../utils/turnosHistorial.js";
 import { fechaLocalColombia, puedeVerRegistro, resumenErrores, validarCampos, validarRangoFechas, valorInformeDiario } from "../utils/turnosRegistros.js";
+import { leerAreasConsulta } from "../utils/turnosAreas.js";
 
 const turnos = TurnosService.getInstance();
 const base = TurnosModel.getInstance();
@@ -193,10 +194,12 @@ export default class TurnosRegistrosService {
     const m = await conOpciones(session, modulo(clave));
     const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.ver");
 
-    const zonaId = idONull(consulta.zona_id);
-    if (!permiteAlcance(alcance, zonaId, null)) throw errorHttp(403, "No puedes ver registros de esa zona.");
+    // Varias áreas a la vez («areas=2:3,2:4»): se ve lo de todas juntas. Con una sola zona (y, si se pide, su sección), como siempre.
+    const areas = this.#areasConsultadas(alcance, consulta);
+    const zonaId = areas ? null : idONull(consulta.zona_id);
+    if (!areas && !permiteAlcance(alcance, zonaId, null)) throw errorHttp(403, "No puedes ver registros de esa zona.");
     // Con varias zonas y secciones a la vez, la pantalla pide también la sección activa para ver solo lo de esa sección (y lo que no tiene sección).
-    const seccionId = idONull(consulta.seccion_id);
+    const seccionId = areas ? null : idONull(consulta.seccion_id);
     if (seccionId !== null && !permiteAlcance(alcance, zonaId, seccionId)) throw errorHttp(403, "No puedes ver registros de esa sección.");
 
     const estado = consulta.estado === undefined || consulta.estado === "" ? "1" : String(consulta.estado);
@@ -224,6 +227,7 @@ export default class TurnosRegistrosService {
     const { filas, total } = await registros.listar(session, m, {
       zonaId,
       seccionId,
+      areas,
       estado,
       q: consulta.q ? String(consulta.q).trim().slice(0, 100) : "",
       desde: consulta.desde || null,
@@ -407,7 +411,7 @@ export default class TurnosRegistrosService {
       resumen.por_revisar += filas.filter((f) => f.por_revisar).length;
       resumen.informe_diario += filas.filter((f) => f.informediario).length;
     }
-    return { zona_id: zonaId, resumen, modulos: salida };
+    return { zona_id: Array.isArray(zonaId) ? zonaId[0].zonaId : zonaId, resumen, modulos: salida };
   };
 
   /** Pendientes de la zona por módulo (los números de los menús). consulta: { zona_id }. */
@@ -415,7 +419,7 @@ export default class TurnosRegistrosService {
     const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.ver");
     const zonaId = this.#zonaConsultada(alcance, consulta);
     const visiblePara = usuario.permisos.has("tareas.acceso_total") ? null : Number(usuario.usuario_cod);
-    return { zona_id: zonaId, pendientes: await registros.pendientesPorModulo(session, Object.values(MODULOS), zonaId, visiblePara) };
+    return { zona_id: Array.isArray(zonaId) ? zonaId[0].zonaId : zonaId, pendientes: await registros.pendientesPorModulo(session, Object.values(MODULOS), zonaId, visiblePara) };
   };
 
   /** "Marcar tareas como revisadas": todas mis pendientes sin revisar pasan a revisadas. body: { zona_id }. */
@@ -432,7 +436,7 @@ export default class TurnosRegistrosService {
       }
       if (suma > 0) {
         await base.insertAuditoria(con, {
-          usuarioCod: Number(usuario.usuario_cod), rolId: usuario.rol_id, accion: "revision", modulo: null, registroId: null, detalle: { masiva: true, zona_id: zonaId, por_modulo: porModulo },
+          usuarioCod: Number(usuario.usuario_cod), rolId: usuario.rol_id, accion: "revision", modulo: null, registroId: null, detalle: { masiva: true, ...(Array.isArray(zonaId) ? { areas: zonaId } : { zona_id: zonaId }), por_modulo: porModulo },
         });
       }
       return suma;
@@ -455,8 +459,19 @@ export default class TurnosRegistrosService {
   };
 
   // ── internos ──────────────────────────────────────────────────────────────────────────────────────────────────────
-  /** La zona pedida (null = sin asignar) debe estar en el alcance de la persona. */
+  /** Las áreas pedidas («areas=2:3,2:4») deben estar todas en el alcance de la persona. null si la consulta no trae áreas. */
+  #areasConsultadas = (alcance, origen) => {
+    const areas = leerAreasConsulta(origen.areas);
+    if (areas === null) return null;
+    if (!Array.isArray(areas)) throw errorHttp(400, areas.error);
+    for (const a of areas) if (!permiteAlcance(alcance, a.zonaId, a.seccionId)) throw errorHttp(403, "No puedes ver registros de esa zona o sección.");
+    return areas;
+  };
+
+  /** La zona pedida (null = sin asignar) debe estar en el alcance de la persona. Con varias áreas devuelve la lista. */
   #zonaConsultada = (alcance, origen) => {
+    const areas = this.#areasConsultadas(alcance, origen);
+    if (areas) return areas;
     const zonaId = idONull(origen.zona_id);
     if (!permiteAlcance(alcance, zonaId, null)) throw errorHttp(403, "No puedes ver registros de esa zona.");
     return zonaId;

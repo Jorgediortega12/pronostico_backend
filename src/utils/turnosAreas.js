@@ -24,3 +24,27 @@ export const normalizarAreas = (cuerpo = {}) => {
   }
   return salida;
 };
+
+/**
+ * Varias áreas en una consulta: «2:3,2:4» (zona:sección). 0 o vacío = «sin asignar»; «2» o «2:0» = toda la zona.
+ * Devuelve [{ zonaId, seccionId }] sin repetidos, null si no vienen áreas, o { error } si algo no es válido.
+ */
+export const leerAreasConsulta = (valor) => {
+  if (valor == null || valor === "") return null;
+  const trozos = (Array.isArray(valor) ? valor : String(valor).split(",")).map((t) => String(t).trim()).filter(Boolean);
+  if (trozos.length === 0) return null;
+  if (trozos.length > MAX_AREAS) return { error: `Puedes consultar hasta ${MAX_AREAS} zonas y secciones a la vez.` };
+  const vistas = new Set();
+  const salida = [];
+  for (const t of trozos) {
+    const [z, s = ""] = t.split(":");
+    if (!/^\d+$/.test(z) || !/^\d*$/.test(s)) return { error: "Las zonas y secciones indicadas no son válidas." };
+    const zonaId = idONull(z);
+    const seccionId = zonaId === null ? null : idONull(s);
+    const k = `${zonaId}:${seccionId}`;
+    if (vistas.has(k)) continue;
+    vistas.add(k);
+    salida.push({ zonaId, seccionId });
+  }
+  return salida;
+};

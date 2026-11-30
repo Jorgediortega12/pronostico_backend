@@ -60,8 +60,11 @@ export const listar = (m, f) => {
   };
   const donde = ["r.estado <> -1"];
 
-  donde.push(f.zonaId === null ? "r.zona_id IS NULL" : `(r.zona_id = ${p(f.zonaId)} OR r.zona_id IS NULL)`);
-  if (f.seccionId != null) donde.push(`(r.seccion_id = ${p(f.seccionId)} OR r.seccion_id IS NULL)`);
+  if (f.areas) donde.push(condicionZona(f.areas, p));
+  else {
+    donde.push(condicionZona(f.zonaId, p));
+    if (f.seccionId != null) donde.push(`(r.seccion_id = ${p(f.seccionId)} OR r.seccion_id IS NULL)`);
+  }
   if (f.visiblePara != null) donde.push(condicionVisible(m, p(f.visiblePara)));
 
   if (f.estado === "1") donde.push("r.estado = 1");
@@ -88,8 +91,18 @@ export const listar = (m, f) => {
   return { sqlFilas, params, sqlConteo, paramsConteo };
 };
 
-/** Condición de zona (la del turno más los registros sin zona; null = solo los sin zona). `p` agrega un parámetro y devuelve su marcador. */
-const condicionZona = (zonaId, p) => (zonaId === null ? "r.zona_id IS NULL" : `(r.zona_id = ${p(zonaId)} OR r.zona_id IS NULL)`);
+/**
+ * Condición de zona (la del turno más los registros sin zona; null = solo los sin zona). `p` agrega un parámetro y devuelve su marcador.
+ * También acepta una lista de áreas [{ zonaId, seccionId }]: cada una es «esa zona» (sección null) o «esa zona y esa sección (o sin sección)»,
+ * y se suman; los registros sin zona se ven siempre, salvo que todas las áreas sean «sin asignar».
+ */
+export const condicionZona = (zona, p) => {
+  if (!Array.isArray(zona)) return zona === null ? "r.zona_id IS NULL" : `(r.zona_id = ${p(zona)} OR r.zona_id IS NULL)`;
+  const conZona = zona.filter((a) => a.zonaId !== null);
+  if (conZona.length === 0) return "r.zona_id IS NULL";
+  const partes = conZona.map((a) => (a.seccionId == null ? `r.zona_id = ${p(a.zonaId)}` : `(r.zona_id = ${p(a.zonaId)} AND (r.seccion_id = ${p(a.seccionId)} OR r.seccion_id IS NULL))`));
+  return `(${[...partes, "r.zona_id IS NULL"].join(" OR ")})`;
+};
 
 /** "Mis tareas": pendientes de la zona que creé y nadie ha recibido, o que me transfirieron (Informe de tareas del original). */
 const condicionMias = (usuarioCod, p) => {
@@ -118,11 +131,9 @@ export const misTareas = (m, zonaId, usuarioCod, { soloInforme = false, ascenden
 /** Pendientes de la zona por módulo (los números de los menús). Una sola consulta para todos los módulos. */
 export const pendientesPorModulo = (modulos, zonaId, visiblePara = null) => {
   const { params, p } = parametros();
-  const zona = zonaId === null ? null : p(zonaId);
+  const zona = condicionZona(zonaId, p);
   const yo = visiblePara == null ? null : p(visiblePara);
-  const partes = modulos.map(
-    (m) => `SELECT '${m.clave}' AS modulo, count(*)::int AS n FROM ${m.tabla} r WHERE r.estado = 1 AND ${zona === null ? "r.zona_id IS NULL" : `(r.zona_id = ${zona} OR r.zona_id IS NULL)`}${yo === null ? "" : ` AND ${condicionVisible(m, yo)}`}`,
-  );
+  const partes = modulos.map((m) => `SELECT '${m.clave}' AS modulo, count(*)::int AS n FROM ${m.tabla} r WHERE r.estado = 1 AND ${zona}${yo === null ? "" : ` AND ${condicionVisible(m, yo)}`}`);
   return { sql: partes.join(" UNION ALL "), params };
 };
 

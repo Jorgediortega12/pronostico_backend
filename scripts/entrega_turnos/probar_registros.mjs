@@ -235,6 +235,26 @@ await caso("filtro por sección (para quien trabaja en varias zonas y secciones)
   assert.ok(bol.total <= todo.total && occ.total <= todo.total);
   assert.equal((await svc.listar(S, r1, "eventos", { zona_id: ZONA, seccion_id: 0 })).total, todo.total, "sección 0 o vacía = sin filtro");
 });
+await caso("varias áreas a la vez (areas=zona:sección,…): se ve lo de todas juntas, sin repetir", async () => {
+  const solo = async (sec) => (await svc.listar(S, r1, "eventos", { areas: ZONA + ":" + sec, limite: 500 })).filas.map((f) => f.id);
+  const bol = await solo(SEC_BOLIVAR), occ = await solo(SEC_OCC);
+  const juntas = (await svc.listar(S, r1, "eventos", { areas: ZONA + ":" + SEC_BOLIVAR + "," + ZONA + ":" + SEC_OCC, limite: 500 })).filas.map((f) => f.id);
+  assert.deepEqual([...juntas].sort((a, b) => a - b), [...new Set([...bol, ...occ])].sort((a, b) => a - b), "la unión de las dos, sin repetidos");
+  const zonaCompleta = (await svc.listar(S, r1, "eventos", { areas: String(ZONA), limite: 500 })).total;
+  assert.equal(zonaCompleta, (await svc.listar(S, r1, "eventos", { zona_id: ZONA, limite: 500 })).total, "una zona sin sección = como zona_id");
+});
+await caso("los números del menú y Mi turno también aceptan varias áreas", async () => {
+  const p1 = await svc.pendientes(S, r1, { areas: ZONA + ":" + SEC_BOLIVAR + "," + ZONA + ":" + SEC_OCC });
+  const pz = await svc.pendientes(S, r1, { zona_id: ZONA });
+  assert.ok(p1.pendientes.eventos <= pz.pendientes.eventos, "con secciones nunca hay más que en toda la zona");
+  assert.equal(p1.zona_id, ZONA);
+  const m = await svc.miTurno(S, r1, { areas: ZONA + ":" + SEC_BOLIVAR + "," + ZONA + ":" + SEC_OCC });
+  assert.equal(m.zona_id, ZONA);
+  assert.ok(Array.isArray(m.modulos));
+});
+await falla("una de las áreas fuera del alcance se rechaza (403)", () => svc.listar(S, r3, "eventos", { areas: ZONA + ":" + SEC_OCC + "," + ZONA + ":99999" }), 403);
+await falla("áreas mal escritas se rechazan (400)", () => svc.listar(S, r1, "eventos", { areas: "x:y" }), 400);
+
 await falla("pedir una sección que no es de la zona se rechaza (403)", () => svc.listar(S, r3, "eventos", { zona_id: ZONA, seccion_id: 99999 }), 403);
 
 await falla("un campo sin sugerencias responde 404", () => svc.sugerencias(S, r3, "eventos", "observaciones"), 404);
