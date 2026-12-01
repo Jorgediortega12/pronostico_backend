@@ -43,6 +43,8 @@ const MUESTRAS = {
   personal_scd: { subestacion: "SUB PER", nombre: "PERSONA PRUEBA", turno: "DIA", fechainicio: INI, ciudad_evento_id: REGION, ...comunes },
   hechos_relevantes: { subestacion: "SUB HEC", elemento: "LIN-3", ciudad_evento_id: REGION, fechainicio: INI, ...comunes },
   coordinacion_oms: { subestacion: "SUB OMS", elemento: "SEC-2", descargo: "D-2026-01", fechainicio: INI, ciudad_evento_id: REGION, ...comunes },
+  consignaciones_ejecutar: { numero: 900001, ambito: "Local", elemento: "BT PRUEBA 1", fechainicio: INI, trabajosrealizar: "registro de prueba: mantenimiento", ...comunes },
+  consignaciones_ejecutadas: { numero: 900002, ambito: "Local", elemento: "BT PRUEBA 2", status: "EJECUTADA", fechainicioreal: INI, ...comunes },
 };
 const nuevos = Object.values(MODULOS).filter((m) => m.clave !== "eventos");
 const cuerpo = (clave, campos = MUESTRAS[clave], extra = {}) => ({ campos, zona_id: ZONA, seccion_id: SEC, turno_id: TARDE, ...extra });
@@ -51,8 +53,8 @@ const auditoria = async (clave, accion, id) => Number((await uno(`SELECT count(*
 console.log(`Usuarios: rol1=${r1} rol3=${r3}\n`);
 
 console.log("Definiciones");
-await caso("hay 9 módulos nuevos más Eventos y cada uno tiene muestra de prueba", async () => {
-  assert.equal(Object.keys(MODULOS).length, 10);
+await caso("hay 11 módulos nuevos más Eventos y cada uno tiene muestra de prueba", async () => {
+  assert.equal(Object.keys(MODULOS).length, 12);
   for (const m of nuevos) assert.ok(MUESTRAS[m.clave], m.clave);
 });
 await caso("las secciones salen de la base y se guardan como en el original (primera mayúscula)", async () => {

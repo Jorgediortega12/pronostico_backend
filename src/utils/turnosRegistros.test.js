@@ -125,7 +125,7 @@ test("cada campo de una definición tiene tipo conocido, y los de selección tra
 });
 
 test("las fechas de inicio y fin de cada módulo son campos de fecha de su definición, y solo la final es de finalizar", () => {
-  assert.equal(Object.keys(MODULOS).length, 10);
+  assert.equal(Object.keys(MODULOS).length, 12);
   for (const m of Object.values(MODULOS)) {
     const ini = m.campos.find((c) => c.clave === m.fechaInicio);
     const fin = m.campos.find((c) => c.clave === m.fechaFin);

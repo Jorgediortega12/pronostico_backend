@@ -199,6 +199,42 @@ export const MODULOS = Object.freeze({
       OBSERVACIONES,
     ],
   }),
+
+  // Consignaciones por ejecutar y ejecutadas. Están en el menú del original pero NO salen en el Informe diario vigente (InformeDiario.rdlc
+  // solo trae sus títulos; las tablas estaban en una copia vieja): por eso no tienen `informe`.
+  consignaciones_ejecutar: modulo({
+    clave: "consignaciones_ejecutar",
+    tabla: '"SphaerAI_turnos_consignaciones_ejecutar"',
+    titulo: "Consignaciones por ejecutar",
+    singular: "Consignación por ejecutar",
+    campos: [
+      { clave: "numero", etiqueta: "Número", tipo: "entero", requerido: true, lista: true },
+      texto("ambito", "Ámbito", 500, { sugerencias: true }),
+      texto("elemento", "Elemento", 500, { sugerencias: true }),
+      FECHA_INICIAL,
+      FECHA_FINAL,
+      { clave: "trabajosrealizar", etiqueta: "Trabajos a realizar", tipo: "textoLargo", requerido: true, lista: true },
+      OBSERVACIONES,
+    ],
+  }),
+
+  consignaciones_ejecutadas: modulo({
+    clave: "consignaciones_ejecutadas",
+    tabla: '"SphaerAI_turnos_consignaciones_ejecutadas"',
+    titulo: "Consignaciones ejecutadas",
+    singular: "Consignación ejecutada",
+    fechaInicio: "fechainicioreal",
+    fechaFin: "fechafinreal",
+    campos: [
+      { clave: "numero", etiqueta: "Número", tipo: "entero", requerido: true, lista: true },
+      texto("ambito", "Ámbito", 500, { sugerencias: true }),
+      texto("elemento", "Elemento", 500, { sugerencias: true }),
+      OBSERVACIONES,
+      texto("status", "Estado de la consignación", 500, { sugerencias: true }),
+      { clave: "fechainicioreal", etiqueta: "Fecha inicio real", tipo: "fechahora", requerido: true, lista: true },
+      { clave: "fechafinreal", etiqueta: "Fecha fin real", tipo: "fechahora", soloFinalizar: true, lista: true },
+    ],
+  }),
 });
 
 export const moduloPorClave = (clave) => (Object.prototype.hasOwnProperty.call(MODULOS, clave) ? MODULOS[clave] : null);

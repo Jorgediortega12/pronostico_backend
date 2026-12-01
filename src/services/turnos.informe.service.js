@@ -172,7 +172,7 @@ export default class TurnosInformeService {
 
   /** Bloques del informe en el orden del original, con una tabla por región o sección donde corresponde. */
   #secciones = async (session, zonaId, yo) => {
-    const definiciones = Object.values(MODULOS).sort((a, b) => a.informe.orden - b.informe.orden);
+    const definiciones = Object.values(MODULOS).filter((m) => m.informe).sort((a, b) => a.informe.orden - b.informe.orden); // solo los que salen en el informe
     const salida = [];
     for (const def of definiciones) {
       const m = await conOpciones(session, def);
