@@ -352,7 +352,7 @@ export const enLinea = async (req, res) => {
     return errorRegistro(res, err, "turnos.enLinea");
   }
 };
-export const avisosListar = colabora("avisos", "Avisos", (s, u) => notificaciones.listar(s, u));
-export const avisosLeidos = colabora("avisosLeidos", "Avisos marcados como leídos", (s, u, r) => notificaciones.marcarLeidos(s, u, r.body?.ids));
+export const avisosListar = colabora("avisos", "Notificaciones", (s, u) => notificaciones.listar(s, u));
+export const avisosLeidos = colabora("avisosLeidos", "Notificaciones marcadas como leídas", (s, u, r) => notificaciones.marcarLeidos(s, u, r.body?.ids));
 export const presenciaFijar = colabora("presencia", "Presencia", (s, u, r) => colaboracion.presencia(s, u, r.params.modulo, r.params.id, r.body));
 export const presenciaSalir = colabora("presenciaSalir", "Presencia", (s, u, r) => colaboracion.presenciaSalir(s, u, r.params.modulo, r.params.id));

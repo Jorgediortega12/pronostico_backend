@@ -27,7 +27,7 @@ equipo o personas. Cada persona o equipo guarda **quién lo agregó**: quien col
 
 ### Avisos y tiempo real (nuevo)
 
-`09_avisos.sql` (después de `08_colaboracion.sql`): tabla de avisos. Sin ejecutarlo, todo funciona igual pero no se guardan avisos (los eventos en vivo sí llegan).
+`09_avisos.sql` (después de `08_colaboracion.sql`): tabla de notificaciones (avisos). Sin ejecutarlo, todo funciona igual pero no se guardan las notificaciones (los eventos en vivo sí llegan).
 Prueba: `node --env-file=.env scripts/entrega_turnos/probar_tiempo_real.mjs` (usa el Redis real del `.env`).
 
 Qué hace: cuando alguien edita, finaliza, anula, transfiere o comparte una tarea, quien la tiene a cargo y quienes tienen permiso reciben un aviso (en vivo y guardado);
@@ -36,7 +36,7 @@ las pantallas abiertas se actualizan solas; se ve quién está mirando o editand
 **Para el despliegue (importante):**
 - El flujo en vivo es una conexión HTTP larga (`GET /api/v1/admin/dashboard/turnos/eventos`, Server-Sent Events). El proxy inverso **no debe acumular (buffering) ni cortar** esa respuesta.
   En nginx: `proxy_buffering off; proxy_read_timeout 3600s; proxy_http_version 1.1;` en esa ruta (el servidor ya envía `X-Accel-Buffering: no` y un latido cada 25 s).
-  Si el proxy acumula, los avisos llegan tarde o en bloque; el resto del módulo no se afecta.
+  Si el proxy acumula, las notificaciones llegan tarde o en bloque; el resto del módulo no se afecta.
 - Con **varias instancias del backend**, los eventos y la presencia viajan por Redis (canal `turnos:eventos`, claves `turnos:presencia:*`): usa el mismo Redis del `.env`. Sin Redis funciona, pero solo entre las personas conectadas a la misma instancia.
 
 ### Instalación limpia (empresa nueva, sin datos migrados)
