@@ -1,0 +1,94 @@
+# Entrega de turnos: paquete SQL por empresa
+
+Esquema y migración de datos del sistema original de Entrega de Turnos (Caribe Mar / Afinia) hacia SphaerAI.
+Sigue la misma estructura que `scripts/gmr_afinia/`.
+
+## Orden de ejecución (en la base de la empresa, con `psql`)
+
+| Paso | Archivo | Qué hace |
+|---|---|---|
+| 1 | `01_crear_tablas.sql` | Crea las 26 tablas `SphaerAI_turnos_*` (idempotente) |
+| 2 | `00_precheck.sql` | Debe mostrar 0 filas y todo `OK`. Si no, no cargues |
+| 3 | `02_datos.sql` | Carga los datos en **una sola transacción** (si algo falla, no queda nada) |
+| 4 | `03_ajustar_secuencias.sql` | Deja los contadores listos para los registros nuevos |
+| 5 | `04_verificar.sql` | Compara contra el respaldo original; todo debe decir `OK` |
+| 6 | `06_menu.sql` | Da de alta «Entrega de turnos» en el menú y da acceso a los 4 perfiles con rol de turnos (idempotente) |
+| – | `05_deshacer.sql` | Borra solo lo que cargó el paso 3 (no toca el menú) |
+
+### Colaboración por tarea (nuevo)
+
+`08_colaboracion.sql` (después del paquete base, tanto con datos migrados como en instalación limpia): crea los equipos de un jefe de turno, los permisos por tarea y un índice del historial.
+Es idempotente y no toca datos. Sin ejecutarlo, el módulo de colaboración responde error en las pantallas que lo usan (equipos, compartir, historial). Prueba: `probar_colaboracion.mjs`.
+
+**Sesión de un evento y co-responsables.** El responsable de una tarea es quien la creó (o quien la tiene a cargo si se transfirió) y no cambia por invitar a otros.
+Un jefe de turno puede invitar a otro jefe (de la misma zona) con la plantilla **Co-responsable** (ver, editar, finalizar, historial y «delegar», sin transferir): ese jefe trabaja la tarea y suma a su propio
+equipo o personas. Cada persona o equipo guarda **quién lo agregó**: quien colabora solo cambia lo que él agregó, el responsable cambia todo, y al quitar a una persona también se quita a quienes ella agregó
+(se informa). Qué roles pueden invitar a cuáles se edita en Configuración → Permisos por rol («A quién puede dar permisos»; de fábrica el jefe invita a jefes y operadores). Prueba: `probar_sesion.mjs`.
+
+### Avisos y tiempo real (nuevo)
+
+`09_avisos.sql` (después de `08_colaboracion.sql`): tabla de notificaciones (avisos). Sin ejecutarlo, todo funciona igual pero no se guardan las notificaciones (los eventos en vivo sí llegan).
+Prueba: `node --env-file=.env scripts/entrega_turnos/probar_tiempo_real.mjs` (usa el Redis real del `.env`).
+
+Qué hace: cuando alguien edita, finaliza, anula, transfiere o comparte una tarea, quien la tiene a cargo y quienes tienen permiso reciben un aviso (en vivo y guardado);
+las pantallas abiertas se actualizan solas; se ve quién está mirando o editando una tarea; y si dos personas editan la misma, la segunda ve el conflicto en vez de pisar los cambios.
+
+**Para el despliegue (importante):**
+- El flujo en vivo es una conexión HTTP larga (`GET /api/v1/admin/dashboard/turnos/eventos`, Server-Sent Events). El proxy inverso **no debe acumular (buffering) ni cortar** esa respuesta.
+  En nginx: `proxy_buffering off; proxy_read_timeout 3600s; proxy_http_version 1.1;` en esa ruta (el servidor ya envía `X-Accel-Buffering: no` y un latido cada 25 s).
+  Si el proxy acumula, las notificaciones llegan tarde o en bloque; el resto del módulo no se afecta.
+- Con **varias instancias del backend**, los eventos y la presencia viajan por Redis (canal `turnos:eventos`, claves `turnos:presencia:*`): usa el mismo Redis del `.env`. Sin Redis funciona, pero solo entre las personas conectadas a la misma instancia.
+
+### Instalación limpia (empresa nueva, sin datos migrados)
+
+Sin `02_datos.sql`: `01_crear_tablas.sql` → `07_instalacion_limpia.sql` → `06_menu.sql`. Crea los 4 perfiles «Entrega de turnos - ...» con su rol,
+pone al perfil **Administrador** como Responsable COR (rol 1) y da acceso al menú. No crea zonas, turnos, regiones ni personas: quien administre
+entra a **Entrega de turnos → Administración COR** y lo configura desde la pantalla (el asistente de primera configuración deja los turnos y prioridades del original en un clic).
+Es idempotente. Probado sobre una base sin tablas de turnos: deja 5 perfiles con rol y los 5 con acceso al menú.
+
+## Pruebas
+
+- Reglas de permisos, turno vigente y alcance (sin base de datos): `npm run test:turnos`.
+- Servicio y middleware contra una base con el paquete cargado: `node scripts/entrega_turnos/probar_modulo.mjs`
+  con `TURNOS_PGHOST`, `TURNOS_PGPORT`, `TURNOS_PGUSER`, `TURNOS_PGPASSWORD`, `TURNOS_PGDATABASE` (y opcionalmente `TURNOS_PGDATABASE_SIN_PAQUETE` para probar el 404).
+
+## Permisos por rol
+
+Definidos en `src/utils/turnosPermisos.js`, leídos del código del original: todos los roles registran, revisan y transfieren; solo el rol 1 anula, rehabilita y administra;
+informe diario, su histórico y gráficos son de los roles 1 y 2; las consultas, de todos. `GET .../dashboard/turnos/contexto` entrega al frontend el rol, los permisos, el alcance por zona/sección, los turnos y el turno vigente.
+
+### Editables desde la pantalla (nuevo)
+
+Esos son los permisos **de fábrica** (`CATALOGO_PERMISOS`). Desde Configuración → **Permisos por rol** el Responsable COR los cambia con casillas (registros: ver, crear, editar, finalizar, anular, habilitar;
+turno y entregas; informes; colaboración por tarea: compartir, acceso total, transferir ajenas; a qué roles puede dar permisos cada rol; administración). Solo se guardan las **diferencias** contra lo de fábrica en
+`"SphaerAI_turnos_rol_permiso"` (`10_permisos_rol.sql`; el backend también la crea sola al guardar). Sin la tabla o sin filas, todo funciona como siempre.
+Salvaguardas: el Responsable COR no puede quitarse `admin.ver` ni `admin.editar`; los permisos de crear, editar, finalizar, anular y habilitar exigen poder ver; cada cambio queda en la auditoría (`admin_permisos_rol`).
+Los permisos **sobre una tarea concreta** (ver, editar, finalizar, transferir, historial, compartir) se dan en la propia tarea y se combinan con estos. Prueba: `probar_permisos_rol.mjs`.
+
+`02_datos.sql` **no está en git** (trae nombres, correos y hashes de contraseña). Se regenera:
+
+```powershell
+$env:LEGACY_PGHOST="localhost"; $env:LEGACY_PGPORT="5432"; $env:LEGACY_PGUSER="..."; $env:LEGACY_PGPASSWORD="..."; $env:LEGACY_PGDATABASE="turnos_local"
+node scripts/entrega_turnos/generar_paquete.js
+```
+
+El generador solo lee la base restaurada del respaldo (`turnos.backup`) y reescribe los seis archivos.
+
+## Decisiones de migración
+
+- **Solo los 12 módulos activos** del menú original. Novedades, Esquemas suplementarios, Transferencias de carga y ET Transferencias están desactivados allí y no se migran (sus datos siguen en el respaldo).
+- **Usuarios y roles = lo que ya tiene SphaerAI.** Las personas van a `usu_usuario` con el **mismo hash MD5** (SphaerAI también valida con MD5, así que entran con su contraseña de siempre). `identificacion` = `TURNOS-<id original>`.
+  **Los 4 roles del original son 4 perfiles de SphaerAI** (`usu_usuarioperfil`): «Entrega de turnos - Responsable COR / Jefe de turno COR / Operador MT / Operador Descargo». El rol de una persona es su perfil; se cambia con la pantalla de Gestión de usuarios que ya existe.
+  `SphaerAI_turnos_perfil_rol` solo dice qué perfil equivale a qué rol (1 a 4), para que renombrar un perfil no rompa el acceso. `SphaerAI_turnos_usuario` guarda únicamente lo que `usu_usuario` no tiene: firma del informe, extensión, dirección, departamento y ciudad.
+  El estado (`On`/`Off`) también es el de SphaerAI: los 3 usuarios inactivos del original quedan `Off` y sin acceso al módulo.
+  Si ya existe un usuario de SphaerAI con el mismo nombre de ingreso, se reutiliza sin tocar su contraseña **ni su perfil** (no tendrá acceso a turnos hasta que se le asigne un perfil de turnos); `04_verificar.sql` lo cuenta.
+  **Una persona tiene un solo perfil en SphaerAI, así que un solo rol de turnos.** Para dar acceso a otro perfil (por ejemplo, Administrador como Responsable COR): `INSERT INTO "SphaerAI_turnos_perfil_rol" (codperfil, rol_id) VALUES (1, 1);` y volver a ejecutar `06_menu.sql`.
+- **Zona / sección 0 = «sin asignar»** en el original; aquí es `NULL` (permite claves foráneas). La regla de visibilidad pasa a `zona_id IS NULL OR zona_id = :zona`.
+- **Cesar:** el informe diario original fija `ciudad_evento = 4` para Cesar, pero el catálogo lo tiene como `9`. Las 3 filas guardadas con 4 pasan a 9.
+- **No se migran** las credenciales SMTP de la tabla de parámetros (`UserSMTP`, `Password`).
+- **Histórico de informes:** se migra la referencia (`ruta`); los archivos `.xls` hay que copiarlos aparte.
+- **Entregas pasadas:** el original solo guardaba la última entrega en cada registro, así que no hay historial que reconstruir; las tablas `entrega`/`entrega_detalle` arrancan vacías.
+
+## Tablas nuevas respecto al original
+
+`entrega`, `entrega_detalle` (historial de entregas, ET-###), `auditoria` (Auditoría COR) y las columnas `prioridad_tarea` y `entrega_id` en los 12 módulos.

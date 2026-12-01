@@ -1,0 +1,204 @@
+import TurnosService from "./turnos.service.js";
+import TurnosModel from "../models/turnos.model.js";
+import TurnosRegistrosModel from "../models/turnos.registros.model.js";
+import TurnosInformeModel from "../models/turnos.informe.model.js";
+import { conOpciones, capitalizar } from "./turnos.registros.service.js";
+import { MODULOS, moduloPorClave } from "../utils/turnosModulos.js";
+import { permiteAlcance } from "../utils/turnosPermisos.js";
+import { fechaLocalColombia } from "../utils/turnosRegistros.js";
+import { construirInformeExcel, fechaParaExcel } from "../utils/turnosInformeExcel.js";
+import { claveEmpresa, rutaInforme, guardarArchivo, leerArchivo } from "../utils/turnosArchivos.js";
+
+const turnos = TurnosService.getInstance();
+const base = TurnosModel.getInstance();
+const registros = TurnosRegistrosModel.getInstance();
+const informes = TurnosInformeModel.getInstance();
+
+const errorHttp = (statusCode, message, extra = {}) => Object.assign(new Error(message), { statusCode }, extra);
+const idONull = (v) => (v == null || v === "" || Number(v) === 0 ? null : Number(v));
+const nombreDe = (u) => [u.pnombre, u.snombre, u.papellido, u.sapellido].filter(Boolean).join(" ").trim() || u.usuario;
+const MAX_MARCAS = 500;
+
+/** "2026-11-20T15:30:00" -> "20/11/2026 15:30". */
+const fechaLegible = (local) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(local);
+  return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : local;
+};
+
+/** Valor de una celda del informe a partir de la fila de la base y la definición del campo. */
+const celda = (m, clave, fila) => {
+  if (clave === "estado") return m.estados[fila.estado] ?? "";
+  const c = m.campos.find((x) => x.clave === clave);
+  const v = fila[clave];
+  if (v === null || v === undefined || v === "") return "";
+  switch (c.tipo) {
+    case "fechahora": return fechaParaExcel(v) ?? "";
+    case "catalogo": return String(fila[`${clave}__nombre`] ?? v);
+    case "seleccion": {
+      const lista = c.dependeDe ? c.opcionesPorValor?.[String(fila[c.dependeDe] ?? "")] ?? [] : c.opciones ?? [];
+      return lista.find((o) => String(o.valor) === String(v))?.etiqueta ?? String(v);
+    }
+    case "entero":
+    case "numero": {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : String(v);
+    }
+    default: return String(v);
+  }
+};
+
+/**
+ * Informe diario de operación: las tareas pendientes de la zona que están a cargo de quien lo genera y marcadas «A informe diario».
+ * Se descarga cuando se quiere, y se genera y guarda automáticamente al transferir el turno (roles que deciden sobre el informe).
+ */
+export default class TurnosInformeService {
+  static instance;
+  static getInstance() {
+    if (!TurnosInformeService.instance) TurnosInformeService.instance = new TurnosInformeService();
+    return TurnosInformeService.instance;
+  }
+
+  /**
+   * Genera el Excel. opciones: { zona_id, receptores: [cod] (quienes reciben el turno; vacío = sin indicar), almacenar }.
+   * Devuelve { buffer, nombre, id (si se guardó) }.
+   */
+  generar = async (session, usuarioCod, opciones = {}, ahora = new Date()) => {
+    const ctx = await turnos.baseDeUsuario(session, usuarioCod);
+    this.#exigir(ctx, "informe.generar");
+    const zonaId = idONull(opciones.zona_id);
+    if (!permiteAlcance(ctx.alcance, zonaId, null)) throw errorHttp(403, "No puedes ver registros de esa zona.");
+    const yo = Number(ctx.usuario.usuario_cod);
+    const fechaLocal = fechaLocalColombia(ahora);
+
+    const secciones = await this.#secciones(session, zonaId, yo);
+    const receptores = [...new Set((opciones.receptores ?? []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+    const personas = await informes.personas(session, [yo, ...receptores]);
+    const entrega = personas.find((p) => Number(p.cod) === yo);
+    const quienesRecibe = receptores.map((c) => personas.find((p) => Number(p.cod) === c)).filter(Boolean);
+
+    const zona = ctx.alcance.zonas.find((z) => z.id === zonaId);
+    const buffer = await construirInformeExcel({
+      titulo: "INFORME DIARIO DE OPERACIÓN",
+      meta: `Zona: ${zona?.nombre ?? "Sin asignar"} · Generado: ${fechaLegible(fechaLocal)} · Entrega: ${entrega ? nombreDe(entrega) : "—"}`,
+      secciones,
+      entrega: { nombre: entrega ? nombreDe(entrega) : "", firma: entrega ? await leerArchivo(entrega.firma_imagen) : null },
+      recibe: {
+        nombre: quienesRecibe.map(nombreDe).join(", "),
+        firma: quienesRecibe.length === 1 ? await leerArchivo(quienesRecibe[0].firma_imagen) : null, // con varias personas no hay una sola firma
+      },
+    });
+
+    const { nombre } = rutaInforme({ session, usuarioCod: yo, fechaLocal });
+    const id = opciones.almacenar ? (await this.guardar(session, yo, buffer, ahora)).id : null;
+    return { buffer, nombre, id };
+  };
+
+  /** Guarda un informe ya generado en la carpeta de la empresa y lo registra en el histórico de quien lo generó. */
+  guardar = async (session, usuarioCod, buffer, ahora = new Date()) => {
+    const yo = Number(usuarioCod);
+    const { nombre, relativa } = rutaInforme({ session, usuarioCod: yo, fechaLocal: fechaLocalColombia(ahora) });
+    await guardarArchivo(relativa, buffer);
+    const fila = await informes.insertarInforme(session, yo, relativa);
+    return { id: Number(fila.id), nombre };
+  };
+
+  /**
+   * Marca o desmarca tareas para el informe diario. body: { marcas: [{ modulo, id, incluir }] }.
+   * Solo sobre tareas a tu cargo; si alguna ya no lo está se avisa y no se cambia ninguna.
+   */
+  marcar = async (session, usuarioCod, body = {}) => {
+    const ctx = await turnos.baseDeUsuario(session, usuarioCod);
+    this.#exigir(ctx, "informe.generar");
+    const yo = Number(ctx.usuario.usuario_cod);
+    const lista = body.marcas;
+    if (!Array.isArray(lista) || lista.length === 0) throw errorHttp(400, "No hay cambios para guardar.");
+    if (lista.length > MAX_MARCAS) throw errorHttp(400, `Puedes cambiar hasta ${MAX_MARCAS} tareas a la vez.`);
+
+    const vistas = new Set();
+    const cambios = lista.map((x) => {
+      const m = moduloPorClave(String(x?.modulo ?? ""));
+      const id = Number(x?.id);
+      if (!m || !Number.isInteger(id) || id <= 0 || typeof x.incluir !== "boolean") throw errorHttp(400, "Una de las tareas indicadas no es válida.");
+      const k = `${m.clave}:${id}`;
+      if (vistas.has(k)) throw errorHttp(400, "Una tarea está repetida en la lista.");
+      vistas.add(k);
+      return { m, id, incluir: x.incluir };
+    });
+
+    const resultado = await base.transaccion(session, async (con) => {
+      let n = 0;
+      for (const c of cambios) {
+        if (!(await informes.marcarInforme(con, c.m, c.incluir, yo, c.id))) throw errorHttp(409, "Una tarea ya no está a tu cargo. Actualiza la lista e inténtalo de nuevo.");
+        n++;
+      }
+      await base.insertAuditoria(con, {
+        usuarioCod: yo, rolId: ctx.usuario.rol_id, accion: "informe_marcas", modulo: null, registroId: null,
+        detalle: { incluidas: cambios.filter((c) => c.incluir).length, excluidas: cambios.filter((c) => !c.incluir).length },
+      });
+      return n;
+    });
+    return { actualizadas: resultado };
+  };
+
+  /** Informes guardados de quien consulta (los generó al transferir el turno), del más reciente al más antiguo. */
+  historico = async (session, usuarioCod) => {
+    const ctx = await turnos.baseDeUsuario(session, usuarioCod);
+    this.#exigir(ctx, "informe.historico");
+    const filas = await informes.listarInformes(session, Number(ctx.usuario.usuario_cod));
+    return {
+      informes: filas.map((f) => ({ id: Number(f.id), fecha: f.fecha, nombre: f.ruta.split("/").pop() })),
+    };
+  };
+
+  /** Contenido de un informe guardado propio. */
+  abrir = async (session, usuarioCod, id) => {
+    const ctx = await turnos.baseDeUsuario(session, usuarioCod);
+    this.#exigir(ctx, "informe.historico");
+    const n = Number(id);
+    if (!Number.isInteger(n) || n <= 0) throw errorHttp(400, "Identificador no válido.");
+    const fila = await informes.informePorId(session, n);
+    if (!fila || Number(fila.usuario_cod) !== Number(ctx.usuario.usuario_cod)) throw errorHttp(404, "El informe no existe.");
+    // La ruta guardada debe pertenecer a la carpeta de esta empresa.
+    if (!String(fila.ruta).startsWith(`${claveEmpresa(session)}/`)) throw errorHttp(404, "El informe no existe.");
+    const buffer = await leerArchivo(fila.ruta);
+    if (!buffer) throw errorHttp(404, "El archivo del informe ya no está disponible.");
+    return { buffer, nombre: fila.ruta.split("/").pop() };
+  };
+
+  // ── internos ──────────────────────────────────────────────────────────────────────────────────────────────────────
+  #exigir = ({ usuario }, permiso) => {
+    if (!usuario.permisos.has(permiso)) throw errorHttp(403, "No tienes permiso para esta acción.");
+  };
+
+  /** Bloques del informe en el orden del original, con una tabla por región o sección donde corresponde. */
+  #secciones = async (session, zonaId, yo) => {
+    const definiciones = Object.values(MODULOS).filter((m) => m.informe).sort((a, b) => a.informe.orden - b.informe.orden); // solo los que salen en el informe
+    const salida = [];
+    for (const def of definiciones) {
+      const m = await conOpciones(session, def);
+      const filas = await registros.misTareas(session, m, zonaId, yo, { soloInforme: true, ascendente: true });
+      const cabecera = (clave) => m.informe.cabeceras?.[clave] ?? (clave === "estado" ? "Estado" : m.campos.find((c) => c.clave === clave).etiqueta);
+      const cabeceras = m.informe.columnas.map(cabecera);
+      const aFilas = (lista) => lista.map((f) => m.informe.columnas.map((c) => celda(m, c, f)));
+
+      let tablas;
+      const agrupar = m.informe.agruparPor;
+      if (!agrupar) tablas = [{ cabeceras, filas: aFilas(filas) }];
+      else {
+        const grupos = agrupar.fuente === "regiones"
+          ? (await registros.catalogo(session, "ciudad_evento")).map((r) => ({ valor: r.id, nombre: String(r.nombre).toUpperCase() }))
+          : (await registros.secciones(session)).map((s) => ({ valor: capitalizar(s.nombre), nombre: String(s.nombre).toUpperCase() }));
+        tablas = grupos.map((g) => ({
+          titulo: agrupar.titulo ? `${agrupar.titulo} ${g.nombre}` : g.nombre,
+          cabeceras,
+          filas: aFilas(filas.filter((f) => f[agrupar.campo] === g.valor)),
+        }));
+        // Lo que no cae en ningún grupo (región o sección que ya no existe) no se pierde: va en una tabla aparte.
+        const sueltas = filas.filter((f) => !grupos.some((g) => g.valor === f[agrupar.campo]));
+        if (sueltas.length) tablas.push({ titulo: "OTROS", cabeceras, filas: aFilas(sueltas) });
+      }
+      salida.push({ bloque: m.informe.bloque, subtitulo: m.informe.subtitulo, tablas });
+    }
+    return salida;
+  };
+}

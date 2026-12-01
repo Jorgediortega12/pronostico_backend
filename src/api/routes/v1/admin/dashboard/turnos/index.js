@@ -1,0 +1,103 @@
+// Rutas del módulo Entrega de turnos (montadas en /api/.../dashboard/turnos). Ya pasan por authMiddleware y sessionDecrypt.
+import { Router } from "express";
+import validator from "../../../../../middleware/validator.js";
+import schema from "./access/schema.js";
+import * as controllers from "./access/index.js";
+import { uploadFirma } from "../../../../../../middleware/uploadFirma.js";
+import { responseError } from "../../../../../../helpers/api.response.js";
+
+const router = Router();
+
+export default function () {
+  // Contexto para abrir el módulo: usuario, rol, permisos, alcance por zona/sección, turnos y turno vigente.
+  router.get("/contexto", controllers.contexto);
+  // Inicio de turno: la persona confirma zona, sección y turno (una vez por turno).
+  router.post("/iniciar", validator(schema.iniciarTurno), controllers.iniciarTurno);
+
+  // Registros operativos. El módulo (eventos, ...) está definido en src/utils/turnosModulos.js; un módulo desconocido responde 404.
+  router.get("/modulos", controllers.modulos);
+  router.get("/registros/:modulo", controllers.listarRegistros);
+  router.get("/registros/:modulo/sugerencias", controllers.sugerenciasRegistro); // antes de /:id
+  router.get("/registros/:modulo/colaboracion", controllers.colaboracionNueva); // a quién se le puede dar permiso al crear la tarea (antes de /:id)
+  router.get("/registros/:modulo/:id", controllers.obtenerRegistro);
+  router.post("/registros/:modulo", controllers.crearRegistro);
+  router.put("/registros/:modulo/:id", controllers.actualizarRegistro);
+  router.post("/registros/:modulo/:id/finalizar", controllers.finalizarRegistro);
+  router.post("/registros/:modulo/:id/habilitar", controllers.habilitarRegistro);
+  router.delete("/registros/:modulo/:id", controllers.anularRegistro);
+  router.post("/registros/:modulo/:id/revisar", controllers.revisarRegistro);
+  // Colaboración por tarea: historial de cambios y quién la ve y opera (permisos por persona o equipo).
+  router.get("/registros/:modulo/:id/historial", controllers.historialTarea);
+  router.get("/registros/:modulo/:id/acceso", controllers.accesoTarea);
+  router.put("/registros/:modulo/:id/acceso", controllers.accesoTareaGuardar);
+  // Quién está viendo o editando la tarea (la pantalla lo repite cada ~20 s y avisa al salir).
+  router.post("/registros/:modulo/:id/presencia", controllers.presenciaFijar);
+  router.delete("/registros/:modulo/:id/presencia", controllers.presenciaSalir);
+
+  // Tiempo real: flujo de eventos abierto (SSE) y avisos guardados (los que llegaron con la pantalla cerrada también se ven).
+  router.get("/eventos", controllers.eventosEnVivo);
+  router.get("/en-linea", controllers.enLinea); // quién está en línea y a quién se vio por última vez
+  router.get("/avisos", controllers.avisosListar);
+  router.post("/avisos/leidos", controllers.avisosLeidos);
+
+  // Tareas que otras personas me compartieron, y los equipos que arma un jefe de turno con sus subordinados.
+  router.get("/compartidas", controllers.compartidasConmigo);
+  router.get("/equipos", controllers.equiposListar);
+  router.post("/equipos", controllers.equipoCrear);
+  router.put("/equipos/:id", controllers.equipoEditar);
+  router.delete("/equipos/:id", controllers.equipoEliminar);
+
+  // Informe de tareas (Mi turno): mis pendientes por módulo, los pendientes de la zona (números del menú) y la revisión de tareas recibidas.
+  router.get("/mi-turno", controllers.miTurno);
+  router.get("/pendientes", controllers.pendientes);
+  router.post("/revisadas", controllers.marcarRevisadas);
+
+  // Transferir turno: quién puede recibir en la zona y confirmación de la entrega (puede repartirse entre varias personas).
+  router.get("/transferir/destinatarios", controllers.destinatarios);
+  router.post("/transferir", controllers.transferir);
+
+  // Informe diario (Excel): descarga cuando se quiera, marcas de qué tareas entran y los informes guardados al transferir el turno.
+  router.get("/informe-diario", controllers.descargarInforme);
+  router.post("/informe-diario/marcas", controllers.marcarInforme);
+  router.get("/informes", controllers.historicoInformes);
+  router.get("/informes/:id/descargar", controllers.descargarInformeGuardado);
+
+  // Perfil: datos de contacto y firma (la firma sale en el pie del informe diario). La subida valida tipo real y tamaño.
+  router.get("/perfil", controllers.obtenerPerfil);
+  router.put("/perfil", controllers.guardarPerfil);
+  router.get("/perfil/firma", controllers.verFirma);
+  router.post(
+    "/perfil/firma",
+    (req, res, next) =>
+      uploadFirma.single("firma")(req, res, (err) => {
+        if (!err) return next();
+        return responseError(200, err.code === "LIMIT_FILE_SIZE" ? "La firma pesa más de 1 MB." : "No se pudo leer el archivo de la firma.", 400, res);
+      }),
+    controllers.subirFirma,
+  );
+  router.delete("/perfil/firma", controllers.quitarFirma);
+
+  // Administración COR (solo rol 1): configurar el módulo desde cero. Todas devuelven la configuración completa ya actualizada.
+  router.get("/admin/config", controllers.adminConfig);
+  router.get("/admin/usuarios", controllers.adminUsuarios);
+  router.post("/admin/primera-configuracion", controllers.adminPrimeraConfiguracion);
+  router.post("/admin/zonas", controllers.adminZonaCrear);
+  router.put("/admin/zonas/:id", controllers.adminZonaEditar);
+  router.post("/admin/secciones", controllers.adminSeccionCrear);
+  router.put("/admin/secciones/:id", controllers.adminSeccionEditar);
+  router.post("/admin/turnos", controllers.adminTurnoCrear);
+  router.put("/admin/turnos/:id", controllers.adminTurnoEditar);
+  router.delete("/admin/turnos/:id", controllers.adminTurnoEliminar);
+  router.post("/admin/regiones", controllers.adminRegionCrear);
+  router.put("/admin/regiones/:id", controllers.adminRegionEditar);
+  router.delete("/admin/regiones/:id", controllers.adminRegionEliminar);
+  router.post("/admin/prioridades", controllers.adminPrioridadCrear);
+  router.post("/admin/tipos-alarma", controllers.adminTipoAlarmaCrear);
+  router.put("/admin/parametros/:id", controllers.adminParametroEditar);
+  router.put("/admin/usuarios/:cod/asignaciones", controllers.adminAsignaciones);
+  router.put("/admin/perfiles/:codperfil/rol", controllers.adminPerfilRol);
+  router.get("/admin/permisos", controllers.adminPermisosListar);
+  router.put("/admin/permisos", controllers.adminPermisosGuardar);
+  router.post("/admin/permisos/restablecer", controllers.adminPermisosRestablecer);
+  return router;
+}

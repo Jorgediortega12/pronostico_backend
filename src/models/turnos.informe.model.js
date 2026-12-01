@@ -1,0 +1,22 @@
+import { createConectionPG } from "../helpers/connections.js";
+import * as q from "../querys/turnos.informe.query.js";
+
+const conexion = (destino) => (typeof destino?.query === "function" ? destino : createConectionPG(destino));
+
+export default class TurnosInformeModel {
+  static instance;
+  static getInstance() {
+    if (!TurnosInformeModel.instance) TurnosInformeModel.instance = new TurnosInformeModel();
+    return TurnosInformeModel.instance;
+  }
+
+  marcarInforme = async (destino, modulo, incluir, usuarioCod, id) => (await conexion(destino).query(q.marcarInforme(modulo), [incluir ? 1 : 0, usuarioCod, id])).rowCount === 1;
+
+  personas = async (session, cods) => (cods.length ? (await createConectionPG(session).query(q.personas, [cods])).rows : []);
+
+  insertarInforme = async (destino, usuarioCod, ruta) => (await conexion(destino).query(q.insertInforme, [usuarioCod, ruta])).rows[0];
+
+  listarInformes = async (session, usuarioCod) => (await createConectionPG(session).query(q.listarInformes, [usuarioCod])).rows;
+
+  informePorId = async (session, id) => (await createConectionPG(session).query(q.informePorId, [id])).rows[0] ?? null;
+}
