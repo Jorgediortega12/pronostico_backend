@@ -2,7 +2,7 @@
 // Ejecutar: npm run test:epm-gce
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dividirRango, rangoAutomatico, sumarDias, validarRango, fechaDeApi, normalizarFilasApi, mensajeDeError, consultarConsumosFronteras, MAX_DIAS_POR_CONSULTA } from "./epm_gce.service.js";
+import { fetchConTiempo, dividirRango, rangoAutomatico, sumarDias, validarRango, fechaDeApi, normalizarFilasApi, mensajeDeError, consultarConsumosFronteras, MAX_DIAS_POR_CONSULTA } from "./epm_gce.service.js";
 
 const CONFIG = { tenantId: "t-1", clientId: "c-1", clientSecret: "s-1", scope: "api://gce/.default", baseUrl: "https://api.ejemplo.test/GCE/api/Frontera/", subscriptionKey: "k-1" };
 
@@ -125,4 +125,37 @@ test("consultarConsumosFronteras: un tramo con cientos de miles de filas no desb
   const { fetchFn } = apiSimulada({ cuerpo: filas });
   const r = await consultarConsumosFronteras({ ...CONFIG, tenantId: "t-grande" }, "2026-01-01", "2026-02-10", { fetchFn });
   assert.equal(r.filas.length, 600000); // 2 tramos × 300.000
+});
+
+test("fetchConTiempo: una API que no responde se corta con un mensaje claro y se reintenta una vez", async () => {
+  let llamadas = 0;
+  const colgada = (url, init) => new Promise((_, rechazar) => {
+    llamadas++;
+    init.signal.addEventListener("abort", () => rechazar(new Error("abortado")));
+  });
+  await assert.rejects(fetchConTiempo(colgada, "https://x.test", {}, { timeoutMs: 30, reintentos: 1 }), /no respondió en \d+ segundos/);
+  assert.equal(llamadas, 2, "un intento y un reintento");
+});
+
+test("fetchConTiempo: un corte de red se reintenta y, si se recupera, devuelve la respuesta; los errores HTTP no se reintentan", async () => {
+  let n = 0;
+  const intermitente = async () => {
+    n++;
+    if (n === 1) throw Object.assign(new Error("fetch failed"), { cause: { code: "ECONNRESET" } });
+    return { ok: true, status: 200 };
+  };
+  const r = await fetchConTiempo(intermitente, "https://x.test", {}, { timeoutMs: 1000, reintentos: 1 });
+  assert.equal(r.status, 200);
+  assert.equal(n, 2);
+
+  let m = 0;
+  const caido = async () => { m++; throw Object.assign(new Error("fetch failed"), { cause: { code: "ENOTFOUND" } }); };
+  await assert.rejects(fetchConTiempo(caido, "https://x.test", {}, { timeoutMs: 1000, reintentos: 1 }), /No se pudo conectar con la API.*ENOTFOUND/);
+  assert.equal(m, 2);
+
+  let h = 0;
+  const http500 = async () => { h++; return { ok: false, status: 500 }; };
+  const resp = await fetchConTiempo(http500, "https://x.test", {}, { timeoutMs: 1000, reintentos: 1 });
+  assert.equal(resp.status, 500);
+  assert.equal(h, 1, "una respuesta HTTP, aunque sea de error, no se reintenta");
 });

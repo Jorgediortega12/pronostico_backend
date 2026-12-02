@@ -14,6 +14,9 @@ import { guardarConsumoHorarioFilas, calcularYGuardar } from "./ecuacion_fronter
 /** Días por consulta: el rango se parte en tramos para no pedirle a la API meses de golpe. */
 export const MAX_DIAS_POR_CONSULTA = 31;
 const TZ = "America/Bogota";
+/** Tiempo máximo de espera por respuesta de la API (cada tramo trae cientos de miles de filas) y reintentos ante cortes o tiempo agotado. */
+export const TIMEOUT_API_MS = 4 * 60 * 1000;
+const REINTENTOS = 1;
 const FECHA_ISO = /^\d{4}-\d{2}-\d{2}$/;
 
 // ── Fechas ───────────────────────────────────────────────────────────────────
@@ -105,19 +108,46 @@ export const mensajeDeError = (status, cuerpo) => {
 
 // ── Cliente ──────────────────────────────────────────────────────────────────
 
+/**
+ * fetch con tiempo máximo: sin él, una API que no responde dejaría colgada la actualización (y la tarea programada) para siempre.
+ * Ante tiempo agotado o corte de red se reintenta una vez; las respuestas con error HTTP no se reintentan (las explica quien llama).
+ */
+export const fetchConTiempo = async (fetchFn, url, init, { timeoutMs = TIMEOUT_API_MS, reintentos = REINTENTOS } = {}) => {
+  let ultimo;
+  for (let intento = 0; intento <= reintentos; intento++) {
+    const control = new AbortController();
+    const temporizador = setTimeout(() => control.abort(), timeoutMs);
+    try {
+      return await fetchFn(url, { ...init, signal: control.signal });
+    } catch (err) {
+      ultimo = control.signal.aborted
+        ? new Error(`La API de consumos por frontera no respondió en ${Math.round(timeoutMs / 1000)} segundos.`)
+        : new Error(`No se pudo conectar con la API de consumos por frontera (${err?.cause?.code ?? err?.message ?? "error de red"}).`);
+    } finally {
+      clearTimeout(temporizador);
+    }
+  }
+  throw ultimo;
+};
+
 const tokens = new Map(); // «tenant|client» → { valor, vence }
 
-const obtenerToken = async (config, fetchFn) => {
+const obtenerToken = async (config, fetchFn, opcionesFetch) => {
   // La clave incluye una huella del secreto: si se cambian las credenciales, el token anterior ya no vale
   const clave = `${config.tenantId}|${config.clientId}|${createHash("sha256").update(String(config.clientSecret)).digest("hex").slice(0, 16)}`;
   const guardado = tokens.get(clave);
   if (guardado && guardado.vence > Date.now()) return guardado.valor;
 
-  const res = await fetchFn(`https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ client_id: config.clientId, client_secret: config.clientSecret, scope: config.scope, grant_type: "client_credentials" }),
-  });
+  const res = await fetchConTiempo(
+    fetchFn,
+    `https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/token`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: config.clientId, client_secret: config.clientSecret, scope: config.scope, grant_type: "client_credentials" }),
+    },
+    opcionesFetch,
+  );
   const datos = await res.json().catch(() => null);
   if (!res.ok || !datos?.access_token) {
     throw new Error(`No se pudo obtener el token de acceso (${res.status})${datos?.error_description ? `: ${String(datos.error_description).split("\r")[0]}` : "."}`);
@@ -127,13 +157,18 @@ const obtenerToken = async (config, fetchFn) => {
 };
 
 /** Consumos por frontera de un tramo de fechas (llamada cruda: devuelve el JSON de la API). */
-const consultarTramo = async (config, token, fechaInicio, fechaFin, fetchFn) => {
+const consultarTramo = async (config, token, fechaInicio, fechaFin, fetchFn, opcionesFetch) => {
   const base = config.baseUrl.endsWith("/") ? config.baseUrl : `${config.baseUrl}/`;
-  const res = await fetchFn(`${base}ConsumosFronteras`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Ocp-Apim-Subscription-Key": config.subscriptionKey, "Content-Type": "application/json" },
-    body: JSON.stringify({ fechaInicio, fechaFin }),
-  });
+  const res = await fetchConTiempo(
+    fetchFn,
+    `${base}ConsumosFronteras`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Ocp-Apim-Subscription-Key": config.subscriptionKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ fechaInicio, fechaFin }),
+    },
+    opcionesFetch,
+  );
   const cuerpo = await res.text();
   if (!res.ok) {
     if (res.status === 401) tokens.clear(); // token vencido o revocado: se pide otro la próxima vez
@@ -147,15 +182,16 @@ const consultarTramo = async (config, token, fechaInicio, fechaFin, fetchFn) => 
 };
 
 /** Todos los consumos de un rango (partido en tramos). Devuelve { filas, descartadas }. */
-export const consultarConsumosFronteras = async (config, fechaInicio, fechaFin, { fetchFn = fetch } = {}) => {
+export const consultarConsumosFronteras = async (config, fechaInicio, fechaFin, { fetchFn = fetch, timeoutMs = TIMEOUT_API_MS, reintentos = REINTENTOS } = {}) => {
+  const opcionesFetch = { timeoutMs, reintentos };
   if (!config?.tenantId || !config.clientId || !config.clientSecret || !config.scope || !config.subscriptionKey) {
     throw new Error("La API de consumos por frontera no está configurada — completa las credenciales en Configuración > EPM.");
   }
-  const token = await obtenerToken(config, fetchFn);
+  const token = await obtenerToken(config, fetchFn, opcionesFetch);
   const filas = [];
   let descartadas = 0;
   for (const tramo of dividirRango(fechaInicio, fechaFin)) {
-    const json = await consultarTramo(config, token, tramo.fechaInicio, tramo.fechaFin, fetchFn);
+    const json = await consultarTramo(config, token, tramo.fechaInicio, tramo.fechaFin, fetchFn, opcionesFetch);
     const r = normalizarFilasApi(json);
     // Un tramo de 31 días trae más de 100.000 filas: con push(...lista) se desborda la pila
     for (const f of r.filas) filas.push(f);
