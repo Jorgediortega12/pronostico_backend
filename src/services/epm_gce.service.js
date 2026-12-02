@@ -157,7 +157,8 @@ export const consultarConsumosFronteras = async (config, fechaInicio, fechaFin, 
   for (const tramo of dividirRango(fechaInicio, fechaFin)) {
     const json = await consultarTramo(config, token, tramo.fechaInicio, tramo.fechaFin, fetchFn);
     const r = normalizarFilasApi(json);
-    filas.push(...r.filas);
+    // Un tramo de 31 días trae más de 100.000 filas: con push(...lista) se desborda la pila
+    for (const f of r.filas) filas.push(f);
     descartadas += r.descartadas;
   }
   return { filas, descartadas };

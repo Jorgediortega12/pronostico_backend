@@ -119,3 +119,10 @@ test("consultarConsumosFronteras: sin credenciales completas no llama a la API",
   await assert.rejects(consultarConsumosFronteras(null, "2026-01-01", "2026-01-01", { fetchFn }), /no está configurada/);
   assert.equal(llamadas.length, 0);
 });
+
+test("consultarConsumosFronteras: un tramo con cientos de miles de filas no desborda la pila", async () => {
+  const filas = Array.from({ length: 300000 }, (_, i) => ({ codGenerico: "G", codImportSIC: "FRT1", codExportSIC: "FRT2", fecha: "2026/01/05", hConsumo: (i % 24) + 1, activaImportacion: 1, activaExportacion: 2 }));
+  const { fetchFn } = apiSimulada({ cuerpo: filas });
+  const r = await consultarConsumosFronteras({ ...CONFIG, tenantId: "t-grande" }, "2026-01-01", "2026-02-10", { fetchFn });
+  assert.equal(r.filas.length, 600000); // 2 tramos × 300.000
+});
