@@ -31,8 +31,18 @@ await caso("sin configuración, actualizar avisa que falta configurarla (y no cr
   assert.equal(rows[0].existe, false);
 });
 
+await caso("una tabla de configuración antigua (sin el ajuste por error) se actualiza sola", async () => {
+  await db().query(`CREATE TABLE epm_gce_config (id SMALLINT PRIMARY KEY DEFAULT 1, tenant_id VARCHAR(255), client_id VARCHAR(255), client_secret_enc TEXT, scope VARCHAR(255),
+    base_url VARCHAR(500), subscription_key_enc TEXT, activo BOOLEAN NOT NULL DEFAULT FALSE, dias_atras SMALLINT NOT NULL DEFAULT 3, ultima_ejecucion TIMESTAMP,
+    ultimo_resultado JSONB, actualizado_en TIMESTAMP NOT NULL DEFAULT NOW(), CONSTRAINT epm_gce_config_single_row CHECK (id = 1))`);
+  const f = await obtenerConfigParaFormulario(S);
+  assert.equal(f.success, true);
+  assert.equal(f.data.ajuste_error, false);
+  assert.equal(f.data.ajuste_dias, 4);
+});
+
 await caso("guardar la configuración: el secreto queda encriptado y nunca vuelve al formulario", async () => {
-  const g = await guardarConfig({ tenant_id: e.GCE_TENANT ?? "", client_id: e.GCE_CLIENT_ID, client_secret: e.GCE_CLIENT_SECRET, scope: e.GCE_SCOPE, base_url: e.GCE_BASE_URL ?? "", subscription_key: e.GCE_SUBSCRIPTION_KEY, activo: true, dias_atras: 3 }, S);
+  const g = await guardarConfig({ tenant_id: e.GCE_TENANT ?? "", client_id: e.GCE_CLIENT_ID, client_secret: e.GCE_CLIENT_SECRET, scope: e.GCE_SCOPE, base_url: e.GCE_BASE_URL ?? "", subscription_key: e.GCE_SUBSCRIPTION_KEY, activo: true, dias_atras: 3, ajuste_error: false, ajuste_dias: 4 }, S);
   assert.equal(g.success, true);
   assert.equal(g.data.client_secret, MASCARA_SECRETO);
   assert.equal(g.data.subscription_key, MASCARA_SECRETO);
@@ -86,6 +96,33 @@ await caso("repetir la misma actualización no duplica nada", async () => {
   assert.equal((await db().query("SELECT count(*)::int n FROM respaldo_frontera")).rows[0].n, antesR);
 });
 
+await caso("con el ajuste por error activo el respaldo se recalcula con ese ajuste (como la casilla de Actualización de datos)", async () => {
+  const total = async () => (await db().query(`SELECT fecha, p1+p2+p3+p4+p5+p6+p7+p8+p9+p10+p11+p12+p13+p14+p15+p16+p17+p18+p19+p20+p21+p22+p23+p24 AS t FROM respaldo_frontera WHERE fecha BETWEEN $1 AND $2 ORDER BY fecha`, [e.GCE_DESDE, e.GCE_HASTA])).rows.map((r) => Number(r.t));
+  const sin = await total();
+  const con = await actualizarDesdeApi(S, { fechaInicio: e.GCE_DESDE, fechaFin: e.GCE_HASTA, ajusteError: true, ajusteDias: 4 });
+  assert.equal(con.success, true, con.message);
+  assert.equal(con.respaldo[0].ajusteError.activo, true);
+  assert.equal(con.respaldo[0].ajusteError.dias, 4);
+  assert.match(con.message, /ajuste por error/);
+  const aplicado = await total();
+  assert.ok(aplicado.some((t, i) => Math.abs(t - sin[i]) > 1e-6), "el ajuste debe cambiar al menos un día");
+  // y sin pedirlo (configuración con ajuste desactivado) vuelve al respaldo sin ajuste
+  const otra = await actualizarDesdeApi(S, { fechaInicio: e.GCE_DESDE, fechaFin: e.GCE_HASTA });
+  assert.equal(otra.respaldo[0].ajusteError.activo, false);
+  const vuelve = await total();
+  vuelve.forEach((t, i) => assert.ok(Math.abs(t - sin[i]) < 1e-6));
+});
+
+await caso("la configuración guardada con el ajuste activo se usa en la actualización sin pedirlo", async () => {
+  const f = (await obtenerConfigParaFormulario(S)).data;
+  await guardarConfig({ ...f, client_secret: MASCARA_SECRETO, subscription_key: MASCARA_SECRETO, ajuste_error: true, ajuste_dias: 3 }, S);
+  const r = await actualizarDesdeApi(S, { fechaInicio: e.GCE_DESDE, fechaFin: e.GCE_HASTA });
+  assert.equal(r.success, true, r.message);
+  assert.equal(r.respaldo[0].ajusteError.activo, true);
+  assert.equal(r.respaldo[0].ajusteError.dias, 3);
+  await guardarConfig({ ...f, client_secret: MASCARA_SECRETO, subscription_key: MASCARA_SECRETO, ajuste_error: false, ajuste_dias: 4 }, S);
+});
+
 await caso("un rango sin consumos publicados no es un error y no toca nada", async () => {
   const r = await actualizarDesdeApi(S, { fechaInicio: "2026-12-01", fechaFin: "2026-12-01" });
   assert.equal(r.success, true, r.message);
@@ -107,7 +144,7 @@ await caso("fechas mal escritas o credenciales malas dan un mensaje claro", asyn
   const mal = await actualizarDesdeApi(S, { fechaInicio: "2026/10/01", fechaFin: "2026-10-02" });
   assert.equal(mal.success, false);
   assert.match(mal.message, /AAAA-MM-DD/);
-  await guardarConfig({ tenant_id: "", client_id: e.GCE_CLIENT_ID, client_secret: "secreto-equivocado", scope: e.GCE_SCOPE, base_url: "", subscription_key: MASCARA_SECRETO, activo: true, dias_atras: 3 }, S);
+  await guardarConfig({ tenant_id: "", client_id: e.GCE_CLIENT_ID, client_secret: "secreto-equivocado", scope: e.GCE_SCOPE, base_url: "", subscription_key: MASCARA_SECRETO, activo: true, dias_atras: 3, ajuste_error: false, ajuste_dias: 4 }, S);
   const sinAcceso = await actualizarDesdeApi(S, { fechaInicio: e.GCE_DESDE, fechaFin: e.GCE_DESDE });
   assert.equal(sinAcceso.success, false);
   assert.match(sinAcceso.message, /token de acceso/);

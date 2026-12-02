@@ -12,11 +12,16 @@ const CREAR_TABLA = `
     subscription_key_enc TEXT,
     activo BOOLEAN NOT NULL DEFAULT FALSE,
     dias_atras SMALLINT NOT NULL DEFAULT 3 CHECK (dias_atras BETWEEN 1 AND 60),
+    ajuste_error BOOLEAN NOT NULL DEFAULT FALSE,
+    ajuste_dias SMALLINT NOT NULL DEFAULT 4 CHECK (ajuste_dias BETWEEN 1 AND 30),
     ultima_ejecucion TIMESTAMP,
     ultimo_resultado JSONB,
     actualizado_en TIMESTAMP NOT NULL DEFAULT NOW(),
     CONSTRAINT epm_gce_config_single_row CHECK (id = 1)
   );
+  -- tablas creadas antes de que existiera el ajuste por error
+  ALTER TABLE epm_gce_config ADD COLUMN IF NOT EXISTS ajuste_error BOOLEAN NOT NULL DEFAULT FALSE;
+  ALTER TABLE epm_gce_config ADD COLUMN IF NOT EXISTS ajuste_dias SMALLINT NOT NULL DEFAULT 4;
 `;
 
 export const crearTablaSiNoExiste = async (client) => {
@@ -36,14 +41,14 @@ export const obtener = async (client) => {
 
 export const guardar = async (client, v) => {
   const { rows } = await client.query(
-    `INSERT INTO epm_gce_config (id, tenant_id, client_id, client_secret_enc, scope, base_url, subscription_key_enc, activo, dias_atras, actualizado_en)
-     VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, NOW())
+    `INSERT INTO epm_gce_config (id, tenant_id, client_id, client_secret_enc, scope, base_url, subscription_key_enc, activo, dias_atras, ajuste_error, ajuste_dias, actualizado_en)
+     VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
      ON CONFLICT (id) DO UPDATE SET
        tenant_id = EXCLUDED.tenant_id, client_id = EXCLUDED.client_id, client_secret_enc = EXCLUDED.client_secret_enc,
        scope = EXCLUDED.scope, base_url = EXCLUDED.base_url, subscription_key_enc = EXCLUDED.subscription_key_enc,
-       activo = EXCLUDED.activo, dias_atras = EXCLUDED.dias_atras, actualizado_en = NOW()
+       activo = EXCLUDED.activo, dias_atras = EXCLUDED.dias_atras, ajuste_error = EXCLUDED.ajuste_error, ajuste_dias = EXCLUDED.ajuste_dias, actualizado_en = NOW()
      RETURNING *`,
-    [v.tenant_id ?? null, v.client_id ?? null, v.client_secret_enc ?? null, v.scope ?? null, v.base_url ?? null, v.subscription_key_enc ?? null, !!v.activo, v.dias_atras ?? 3],
+    [v.tenant_id ?? null, v.client_id ?? null, v.client_secret_enc ?? null, v.scope ?? null, v.base_url ?? null, v.subscription_key_enc ?? null, !!v.activo, v.dias_atras ?? 3, !!v.ajuste_error, v.ajuste_dias ?? 4],
   );
   return rows[0];
 };

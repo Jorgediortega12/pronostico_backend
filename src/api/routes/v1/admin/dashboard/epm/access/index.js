@@ -95,8 +95,8 @@ export const guardarConfigGce = async (req, res) => {
 /** Actualización manual: sin fechas usa el rango automático (desde hoy - días configurados hasta ayer). */
 export const actualizarGce = async (req, res) => {
   try {
-    const { fecha_inicio, fecha_fin, recalcular } = req.body;
-    const result = await actualizarDesdeApi(req.user.session, { fechaInicio: fecha_inicio, fechaFin: fecha_fin, recalcular });
+    const { fecha_inicio, fecha_fin, recalcular, ajuste_error, ajuste_dias } = req.body;
+    const result = await actualizarDesdeApi(req.user.session, { fechaInicio: fecha_inicio, fechaFin: fecha_fin, recalcular, ajusteError: ajuste_error, ajusteDias: ajuste_dias });
     if (!result.success) return res.status(502).json({ success: false, message: result.message, data: result });
     return res.status(200).json({ success: true, message: result.message, data: result });
   } catch (err) {

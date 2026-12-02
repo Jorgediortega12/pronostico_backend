@@ -177,7 +177,8 @@ const mercadosConEcuacion = async (client) => {
 
 /**
  * Trae los consumos del rango, los guarda y recalcula la curva de respaldo de esos días.
- * opciones: { fechaInicio, fechaFin (por defecto, el rango automático), recalcular = true, fetchFn }
+ * opciones: { fechaInicio, fechaFin (por defecto, el rango automático), recalcular = true, ajusteError, ajusteDias (por defecto, los de la
+ *             configuración: igual que la casilla «ajuste por error» de Actualización de datos), fetchFn }
  * Devuelve { success, message, ...resumen }. Nunca lanza: el resultado también se registra en la configuración.
  */
 export const actualizarDesdeApi = async (session, opciones = {}) => {
@@ -190,6 +191,8 @@ export const actualizarDesdeApi = async (session, opciones = {}) => {
   const errorRango = validarRango(rango.fechaInicio, rango.fechaFin);
   if (errorRango) return { success: false, message: errorRango };
   const recalcular = opciones.recalcular !== false;
+  const ajusteError = opciones.ajusteError ?? config.ajusteError;
+  const ajusteDias = opciones.ajusteDias ?? config.ajusteDias;
 
   const resumen = { fechaInicio: rango.fechaInicio, fechaFin: rango.fechaFin, filasApi: 0, filasDescartadas: 0, filasUsadas: 0, diasGuardados: 0, fechaMinima: null, fechaMaxima: null, respaldo: [] };
   const client = createConectionPG(session);
@@ -207,8 +210,8 @@ export const actualizarDesdeApi = async (session, opciones = {}) => {
 
     if (recalcular && guardado.diasFlujoGuardados > 0) {
       for (const mercado of await mercadosConEcuacion(client)) {
-        const r = await calcularYGuardar(mercado, session, guardado.fechaMinima, guardado.fechaMaxima);
-        resumen.respaldo.push({ mercado, diasGuardados: r.diasGuardados, factorCorreccion: r.factorCorreccion });
+        const r = await calcularYGuardar(mercado, session, guardado.fechaMinima, guardado.fechaMaxima, { ajusteError, ajusteDias });
+        resumen.respaldo.push({ mercado, diasGuardados: r.diasGuardados, factorCorreccion: r.factorCorreccion, ajusteError: r.ajusteError });
       }
     }
 
@@ -216,7 +219,9 @@ export const actualizarDesdeApi = async (session, opciones = {}) => {
       filas.length === 0
         ? "La API no devolvió consumos para ese rango (puede que EPM aún no los tenga publicados)."
         : `Se guardaron ${resumen.diasGuardados} días-frontera de ${guardado.fechaMinima} a ${guardado.fechaMaxima}` +
-          (resumen.respaldo.length ? `; respaldo recalculado para ${resumen.respaldo.map((r) => r.mercado).join(", ")}.` : ".");
+          (resumen.respaldo.length
+          ? `; respaldo recalculado para ${resumen.respaldo.map((r) => r.mercado).join(", ")}${ajusteError ? ` con ajuste por error (últimos ${ajusteDias} días del mismo tipo de día)` : ""}.`
+          : ".");
     const resultado = { success: true, message: mensaje, ...resumen, duracionMs: Date.now() - inicio };
     await registrarEjecucion(session, resultado);
     return resultado;

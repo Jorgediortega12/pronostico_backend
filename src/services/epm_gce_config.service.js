@@ -40,6 +40,8 @@ const aFormulario = (fila) => ({
   subscription_key: fila?.subscription_key_enc ? MASCARA_SECRETO : "",
   activo: !!fila?.activo,
   dias_atras: fila?.dias_atras ?? 3,
+  ajuste_error: !!fila?.ajuste_error,
+  ajuste_dias: fila?.ajuste_dias ?? 4,
   ultima_ejecucion: fila?.ultima_ejecucion ?? null,
   ultimo_resultado: fila?.ultimo_resultado ?? null,
   configurado: !!fila,
@@ -82,6 +84,8 @@ export const obtenerConfigInterna = async (session) => {
       subscriptionKey: fila.subscription_key_enc ? desencriptar(fila.subscription_key_enc) : null,
       activo: !!fila.activo,
       diasAtras: fila.dias_atras ?? 3,
+      ajusteError: !!fila.ajuste_error,
+      ajusteDias: fila.ajuste_dias ?? 4,
     };
   } finally {
     await client.end();
@@ -105,6 +109,8 @@ export const guardarConfig = async (payload, session) => {
       subscription_key_enc: resolver(payload.subscription_key, actual?.subscription_key_enc),
       activo: !!payload.activo,
       dias_atras: payload.dias_atras ?? 3,
+      ajuste_error: !!payload.ajuste_error,
+      ajuste_dias: payload.ajuste_dias ?? 4,
     });
     return { success: true, data: aFormulario(guardado) };
   } catch (error) {
