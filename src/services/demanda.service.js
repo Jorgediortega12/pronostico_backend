@@ -1,4 +1,6 @@
 import DemandaModel from "../models/demanda.model.js";
+import GmrReentrenoModel from "../models/gmr_reentreno.model.js";
+import { ESTADOS_FINALES, mensajeDeMl } from "../utils/gmrReentreno.js";
 import Logger from "../helpers/logger.js";
 import { redactSecrets } from "../helpers/redactSecrets.js";
 import dotenv from "dotenv";
@@ -27,6 +29,8 @@ export default class DemandaService {
   }
 
   #model = DemandaModel.getInstance();
+  #reentrenoModel = GmrReentrenoModel.getInstance();
+  #jobsSeguidos = new Set();
   #mlToken = null;
   #mlTokenExpiry = 0;
 
@@ -672,4 +676,170 @@ export default class DemandaService {
     };
   };
 
+  // ─── Reentrenamiento GMR (proxy ML /v1/retrain/*) ──────────────────────────
+
+  #callMlGet = async (endpoint, session, timeoutMs = ML_TIMEOUT) => {
+    const token = await this.#getMlToken();
+    // La URL de la BD (con credenciales) va en el header, no en la query: las URLs se registran en logs de acceso.
+    const dbUrl = this.#generateDbUrl(session);
+    for (const host of ML_HOSTS) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(`http://${host}:${ML_PORT}${endpoint}`, {
+          headers: { Authorization: `Bearer ${token}`, "X-Database-Url": dbUrl },
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        if (!res.ok) {
+          return { success: false, message: redactSecrets(mensajeDeMl(await res.text())), statusCode: res.status };
+        }
+        return { success: true, data: await res.json() };
+      } catch (err) {
+        clearTimeout(timer);
+        if (err.name === "AbortError") return { success: false, message: "Timeout al comunicarse con el servicio ML" };
+        if (host === ML_HOSTS[ML_HOSTS.length - 1]) return { success: false, message: err.message };
+      }
+    }
+  };
+
+  // Igual que #callMlApi pero con el mensaje de error legible (detail).
+  #postRetrain = async (endpoint, session, body = {}, method = "POST") => {
+    const payload = { ...body, database_url: this.#generateDbUrl(session) };
+    if (method === "POST") {
+      const r = await this.#callMlApi(endpoint, payload);
+      if (!r.success && r.statusCode) r.message = redactSecrets(mensajeDeMl(r.message));
+      return r;
+    }
+    return this.#callMlApiMethod(endpoint, payload, method);
+  };
+
+  #callMlApiMethod = async (endpoint, body, method) => {
+    const token = await this.#getMlToken();
+    for (const host of ML_HOSTS) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), ML_TIMEOUT);
+      try {
+        const res = await fetch(`http://${host}:${ML_PORT}${endpoint}`, {
+          method,
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify(body),
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        if (!res.ok) {
+          return { success: false, message: redactSecrets(mensajeDeMl(await res.text())), statusCode: res.status };
+        }
+        return { success: true, data: await res.json() };
+      } catch (err) {
+        clearTimeout(timer);
+        if (err.name === "AbortError") return { success: false, message: "Timeout al comunicarse con el servicio ML" };
+        if (host === ML_HOSTS[ML_HOSTS.length - 1]) return { success: false, message: err.message };
+      }
+    }
+  };
+
+  reentrenoStatus = (session) => this.#callMlGet("/v1/retrain/status", session);
+  reentrenoCheck = (session) => this.#postRetrain("/v1/retrain/check", session);
+  reentrenoJob = (session, jobId) =>
+    this.#callMlGet(`/v1/retrain/jobs/${encodeURIComponent(jobId)}`, session);
+
+  // Consulta de un job desde la API: si ya terminó, asegura el cierre del historial.
+  consultarJobReentreno = async (session, jobId) => {
+    const r = await this.reentrenoJob(session, jobId);
+    if (r?.success && ESTADOS_FINALES.has(r.data?.estado)) {
+      try {
+        await this.cerrarHistorialReentreno(session, { ...r.data, job_id: jobId });
+      } catch (err) {
+        Logger.error(`[REENTRENO] No se pudo cerrar historial de ${jobId}: ${err.message}`);
+      }
+    }
+    return r;
+  };
+  reentrenoRollback = (session, { modelo, version }) =>
+    this.#postRetrain("/v1/retrain/rollback", session, { modelo, ...(version ? { version } : {}) });
+
+  // Lanza el job en el ML, registra el historial y deja un seguimiento en
+  // background que lo cierra al terminar (aunque nadie consulte el job).
+  reentrenoRun = async (session, { modelos, trigger = "manual", usuario = null, force } = {}) => {
+    const body = { trigger, ...(usuario ? { usuario } : {}) };
+    if (Array.isArray(modelos) && modelos.length) body.modelos = modelos;
+    if (force !== undefined) body.force = force;
+    const r = await this.#postRetrain("/v1/retrain/run", session, body);
+    if (!r.success) return r;
+    const jobId = r.data?.job_id;
+    if (jobId) {
+      try {
+        await this.#reentrenoModel.insertHistorial(session, { job_id: jobId, trigger, usuario });
+      } catch (err) {
+        Logger.error(`[REENTRENO] No se pudo registrar historial de ${jobId}: ${err.message}`);
+      }
+      this.seguirJobReentreno(session, jobId).catch(() => {});
+    }
+    return r;
+  };
+
+  // Cierra el historial con el estado final del job. Idempotente.
+  cerrarHistorialReentreno = async (session, job) => {
+    await this.#reentrenoModel.cerrarHistorial(session, {
+      job_id: job.job_id,
+      estado: job.estado,
+      resultados: job.resultados,
+      mejor_modelo: job.mejor_modelo,
+      error: job.error,
+    });
+  };
+
+  // Poll del job hasta estado final o timeout. Un solo seguidor por job.
+  // Devuelve el job final (o null si venció el tiempo / el ML no responde).
+  seguirJobReentreno = async (session, jobId, { intervaloMs = 10000, timeoutMs = 45 * 60 * 1000 } = {}) => {
+    if (this.#jobsSeguidos.has(jobId)) return null;
+    this.#jobsSeguidos.add(jobId);
+    const limite = Date.now() + timeoutMs;
+    try {
+      while (Date.now() < limite) {
+        await new Promise((r) => setTimeout(r, intervaloMs));
+        const r = await this.reentrenoJob(session, jobId);
+        if (r?.success && ESTADOS_FINALES.has(r.data?.estado)) {
+          await this.cerrarHistorialReentreno(session, { ...r.data, job_id: jobId });
+          return r.data;
+        }
+      }
+      await this.cerrarHistorialReentreno(session, {
+        job_id: jobId, estado: "error", error: "Tiempo de espera agotado esperando al job",
+      });
+      return null;
+    } catch (err) {
+      Logger.error(`[REENTRENO] Seguimiento de ${jobId} falló: ${err.message}`);
+      return null;
+    } finally {
+      this.#jobsSeguidos.delete(jobId);
+    }
+  };
+
+  // Config: se guarda en la BD del tenant y se empuja al ML (mejor esfuerzo).
+  getReentrenoConfig = (session) => this.#reentrenoModel.getConfig(session);
+
+  updateReentrenoConfig = async (session, cfg) => {
+    const actual = await this.#reentrenoModel.getConfig(session);
+    const nueva = await this.#reentrenoModel.updateConfig(session, { ...actual, ...Object.fromEntries(Object.entries(cfg || {}).filter(([, v]) => v !== undefined)) });
+    const ml = await this.#postRetrain("/v1/retrain/config", session, {
+      margen_promocion: nueva.margen_promocion,
+      umbral_mape: nueva.umbral_mape,
+      meses_monitoreo: nueva.meses_monitoreo,
+      modelos: nueva.modelos,
+    }, "PUT");
+    return { ...nueva, ml_sincronizado: !!ml?.success };
+  };
+
+  nombreUsuarioReentreno = async (session, userId) => {
+    if (userId === undefined || userId === null) return "desconocido";
+    try {
+      const nombre = await this.#reentrenoModel.nombreUsuario(session, userId);
+      if (nombre) return String(nombre).slice(0, 120);
+    } catch (_) { /* informativo: cae al id */ }
+    return `usuario-${userId}`;
+  };
+
+  listHistorialReentreno = (session, limit = 20) => this.#reentrenoModel.listHistorial(session, limit);
 }

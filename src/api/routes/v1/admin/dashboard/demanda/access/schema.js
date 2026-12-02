@@ -129,4 +129,27 @@ export default {
     values: Joi.array().items(Joi.number()).required(),
     climate_type: Joi.array().items(Joi.string()).optional(),
   }),
+
+  // ─── Reentrenamiento GMR ───────────────────────────────────────────────────
+  reentrenoRun: Joi.object({
+    modelos: Joi.array().items(Joi.number().integer().valid(1, 2, 3, 4)).min(1).unique().optional(),
+  }),
+  reentrenoRollback: Joi.object({
+    modelo: Joi.number().integer().valid(1, 2, 3, 4).required(),
+    version: Joi.string().max(60).optional(),
+  }),
+  reentrenoConfig: Joi.object({
+    auto_activo: Joi.boolean().required(),
+    hora: Joi.string().pattern(/^([01]?\d|2[0-3]):[0-5]\d$/).default("03:30"),
+    margen_promocion: Joi.number().min(0).max(0.5).required(),
+    umbral_mape: Joi.number().greater(0).max(100).required(),
+    meses_monitoreo: Joi.number().integer().min(1).max(24).required(),
+    modelos: Joi.array().items(Joi.number().integer().valid(1, 2, 3, 4)).min(1).unique().required(),
+  }),
+  reentrenoJobParam: Joi.object({
+    jobId: Joi.string().max(100).required(),
+  }),
+  reentrenoHistorialQuery: Joi.object({
+    limit: Joi.number().integer().min(1).max(200).default(20),
+  }),
 };

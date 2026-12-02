@@ -1,5 +1,6 @@
 import { Router } from "express";
 import validator from "../../../../../middleware/validator.js";
+import { validatorParamsQuery } from "../../../../../middleware/validatorParamsQuery.js";
 import schema from "./access/schema.js";
 import * as controllers from "./access/index.js";
 
@@ -46,6 +47,16 @@ export default function () {
   router.post("/version/save", validator(schema.saveVersion), controllers.saveVersion);
   router.get("/version/list/:session_id", controllers.listVersions);
   router.get("/version/load/:version_id", controllers.loadVersion);
+
+  // ─── Reentrenamiento GMR (proxy ML /v1/retrain/*) ────────────────────────────
+  router.get("/reentrenamiento/status", controllers.reentrenoStatus);
+  router.post("/reentrenamiento/check", controllers.reentrenoCheck);
+  router.post("/reentrenamiento/run", validator(schema.reentrenoRun), controllers.reentrenoRun);
+  router.get("/reentrenamiento/jobs/:jobId", validatorParamsQuery(schema.reentrenoJobParam), controllers.reentrenoJob);
+  router.post("/reentrenamiento/rollback", validator(schema.reentrenoRollback), controllers.reentrenoRollback);
+  router.get("/reentrenamiento/config", controllers.reentrenoGetConfig);
+  router.put("/reentrenamiento/config", validator(schema.reentrenoConfig), controllers.reentrenoPutConfig);
+  router.get("/reentrenamiento/historial", validatorParamsQuery(schema.reentrenoHistorialQuery), controllers.reentrenoHistorial);
 
   return router;
 }
