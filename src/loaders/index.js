@@ -5,6 +5,7 @@ import client from "./redis.js";
 import moment from "moment";
 import { initCron } from "../services/cron.service.js";
 import { initAlertasCron } from "../services/alertas_cron.service.js";
+import { initGmrReentrenoCron } from "../services/gmr_reentreno_cron.service.js";
 import { initEpmCron } from "../services/epm_cron.service.js";
 import { initEpmGceCron } from "../services/epm_gce_cron.service.js";
 
@@ -68,6 +69,12 @@ export default async (app) => {
     initEpmCron();
   } catch (error) {
     Logger.error(colors.red("Error initializing EPM cron scheduler"), error);
+  }
+  // Reentrenamiento automático de modelos GMR (multi-tenant, ver gmr_reentreno_cron.service.js)
+  try {
+    initGmrReentrenoCron();
+  } catch (error) {
+    Logger.error(colors.red("Error initializing GMR reentreno cron scheduler"), error);
   }
   // Actualización diaria de consumos por frontera desde la API de EPM (GCE) — ver epm_gce_cron.service.js
   try {

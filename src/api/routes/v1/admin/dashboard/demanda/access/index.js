@@ -305,3 +305,54 @@ export const loadVersion = async (req, res) => {
     return InternalError(res);
   }
 };
+// ─── Reentrenamiento GMR ─────────────────────────────────────────────────────
+
+const ML_PASSTHROUGH = new Set([400, 404, 409]);
+
+const respuestaMl = (res, result, mensaje) => {
+  if (!result?.success) {
+    const status = ML_PASSTHROUGH.has(result?.statusCode) ? result.statusCode : 422;
+    return responseError(200, result?.message || "Error del servicio ML", status, res);
+  }
+  return SuccessResponse(res, result.data, mensaje);
+};
+
+const handleReentreno = (fn, accion, mensaje) => async (req, res) => {
+  try {
+    const { session } = req.user;
+    const result = await fn(session, req);
+    if (result && "success" in result && ("data" in result || "message" in result)) {
+      return respuestaMl(res, result, mensaje);
+    }
+    return SuccessResponse(res, result, mensaje);
+  } catch (err) {
+    Logger.error(`[${accion}] ${err.message}`);
+    return InternalError(res);
+  }
+};
+
+export const reentrenoStatus = handleReentreno(
+  (s) => service.reentrenoStatus(s), "reentrenoStatus", "Estado de modelos obtenido correctamente");
+export const reentrenoCheck = handleReentreno(
+  (s) => service.reentrenoCheck(s), "reentrenoCheck", "Evaluación de reentrenamiento completada");
+export const reentrenoRun = async (req, res) => {
+  try {
+    const { session } = req.user;
+    const usuario = await service.nombreUsuarioReentreno(session, req.user?.userId);
+    const result = await service.reentrenoRun(session, { modelos: req.body?.modelos, trigger: "manual", usuario });
+    return respuestaMl(res, result, "Reentrenamiento iniciado");
+  } catch (err) {
+    Logger.error(`[reentrenoRun] ${err.message}`);
+    return InternalError(res);
+  }
+};
+export const reentrenoJob = handleReentreno(
+  (s, req) => service.consultarJobReentreno(s, req.params.jobId), "reentrenoJob", "Estado del job obtenido correctamente");
+export const reentrenoRollback = handleReentreno(
+  (s, req) => service.reentrenoRollback(s, req.body), "reentrenoRollback", "Rollback realizado correctamente");
+export const reentrenoGetConfig = handleReentreno(
+  (s) => service.getReentrenoConfig(s), "reentrenoGetConfig", "Configuración obtenida correctamente");
+export const reentrenoPutConfig = handleReentreno(
+  (s, req) => service.updateReentrenoConfig(s, req.body), "reentrenoPutConfig", "Configuración actualizada correctamente");
+export const reentrenoHistorial = handleReentreno(
+  (s, req) => service.listHistorialReentreno(s, Number(req.query.limit) || 20), "reentrenoHistorial", "Historial obtenido correctamente");
