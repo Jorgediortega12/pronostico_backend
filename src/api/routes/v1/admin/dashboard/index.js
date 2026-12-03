@@ -21,6 +21,7 @@ import clima360Routes from "./clima360/index.js";
 import medidasFactoresRoutes from "./medidas_factores/index.js";
 import dnaIdoConfigRoutes from "./dna_ido_config/index.js";
 import demandSplitConfigRoutes from "./demand_split_config/index.js";
+import ademAgenteConfigRoutes from "./adem_agente_config/index.js";
 import noticiasIdeamRoutes from "./noticias_ideam/index.js";
 import noticiasUngrdRoutes from "./noticias_ungrd/index.js";
 import configCiudadesClimaRoutes from "./config_ciudades_clima/index.js";
@@ -29,6 +30,7 @@ import ecuacionFronteraRoutes from "./ecuacion_frontera/index.js";
 import alertasRoutes from "./alertas/index.js";
 import pronosticoDiarioRoutes from "./pronostico_diario/index.js";
 import configuracionGeneralRoutes from "./configuracion_general/index.js";
+import ajustesRoutes from "./ajustes/index.js";
 
 const router = Router();
 
@@ -55,6 +57,7 @@ export default function () {
   router.use("/medidas_factores", medidasFactoresRoutes());
   router.use("/dna_ido_config", dnaIdoConfigRoutes());
   router.use("/demand_split_config", demandSplitConfigRoutes());
+  router.use("/adem_agente_config", ademAgenteConfigRoutes());
   router.use("/noticias_ideam", noticiasIdeamRoutes());
   router.use("/noticias_ungrd", noticiasUngrdRoutes());
   router.use("/config_ciudades_clima", configCiudadesClimaRoutes());
@@ -63,6 +66,7 @@ export default function () {
   router.use("/alertas", alertasRoutes());
   router.use("/pronostico_diario", pronosticoDiarioRoutes());
   router.use("/configuracion_general", configuracionGeneralRoutes());
+  router.use("/ajustes", ajustesRoutes());
 
   return router;
 }
