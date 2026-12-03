@@ -21,6 +21,7 @@ import climaMapaRoutes from "./clima_mapa/index.js";
 import clima360Routes from "./clima360/index.js";
 import medidasFactoresRoutes from "./medidas_factores/index.js";
 import dnaIdoConfigRoutes from "./dna_ido_config/index.js";
+import dnaLibroOrRoutes from "./dna_libro_or/index.js";
 import demandSplitConfigRoutes from "./demand_split_config/index.js";
 import ademAgenteConfigRoutes from "./adem_agente_config/index.js";
 import noticiasIdeamRoutes from "./noticias_ideam/index.js";
@@ -58,6 +59,7 @@ export default function () {
   router.use("/clima360", clima360Routes());
   router.use("/medidas_factores", medidasFactoresRoutes());
   router.use("/dna_ido_config", dnaIdoConfigRoutes());
+  router.use("/dna_libro_or", dnaLibroOrRoutes());
   router.use("/demand_split_config", demandSplitConfigRoutes());
   router.use("/adem_agente_config", ademAgenteConfigRoutes());
   router.use("/noticias_ideam", noticiasIdeamRoutes());

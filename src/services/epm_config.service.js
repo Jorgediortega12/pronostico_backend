@@ -28,10 +28,10 @@ const clavePrincipal = () => {
   return clave;
 };
 
-const encriptar = (texto) =>
+export const encriptar = (texto) =>
   crypto.AES.encrypt(texto, clavePrincipal()).toString();
 
-const desencriptar = (textoEncriptado) => {
+export const desencriptar = (textoEncriptado) => {
   const bytes = crypto.AES.decrypt(textoEncriptado, clavePrincipal());
   return bytes.toString(crypto.enc.Utf8);
 };
