@@ -6,6 +6,7 @@ import moment from "moment";
 import { initCron } from "../services/cron.service.js";
 import { initAlertasCron } from "../services/alertas_cron.service.js";
 import { initEpmCron } from "../services/epm_cron.service.js";
+import { initEpmGceCron } from "../services/epm_gce_cron.service.js";
 
 export default async (app) => {
   try {
@@ -67,6 +68,12 @@ export default async (app) => {
     initEpmCron();
   } catch (error) {
     Logger.error(colors.red("Error initializing EPM cron scheduler"), error);
+  }
+  // Actualización diaria de consumos por frontera desde la API de EPM (GCE) — ver epm_gce_cron.service.js
+  try {
+    initEpmGceCron();
+  } catch (error) {
+    Logger.error(colors.red("Error initializing EPM GCE cron scheduler"), error);
   }
   // El cron de ingesta del Mapa Climático se retiró: el módulo es
   // multi-tenant (cada empresa tiene su propia BD) y un cron sin request

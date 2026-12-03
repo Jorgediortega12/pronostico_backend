@@ -40,3 +40,5 @@ build/
 /contratos
 /ofertas_valoracion
 /init
+# Entrega de turnos: datos migrados con datos de personas (nombres, correos, hashes). Se regenera con scripts/entrega_turnos/generar_paquete.js
+scripts/entrega_turnos/02_datos*.sql

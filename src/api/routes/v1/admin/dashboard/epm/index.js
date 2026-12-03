@@ -19,5 +19,9 @@ export default function () {
     validator(schema.guardarConfigEpm),
     controllers.guardarConfigEpm,
   );
+  // API de consumos por frontera (GCE): configuración y actualización manual
+  router.get("/gce/config", controllers.obtenerConfigGce);
+  router.put("/gce/config", validator(schema.guardarConfigGce), controllers.guardarConfigGce);
+  router.post("/gce/actualizar", validator(schema.actualizarGce), controllers.actualizarGce);
   return router;
 }

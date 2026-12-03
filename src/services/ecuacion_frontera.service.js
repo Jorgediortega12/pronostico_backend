@@ -337,74 +337,57 @@ export const importarEcuacion = async (rutaArchivo, ucpNombre, session) => {
 };
 
 // ── 2. Consumo horario por frontera -> flujo_datos_horarios ─────────────────
-export const importarConsumoHorario = async (rutaArchivo, session) => {
-  const client = createConectionPG(session);
-  await client.connect();
-  try {
-    await crearTablaFlujoDatosHorarios(client);
+// Guarda en flujo_datos_horarios filas de consumo por frontera venidas de CUALQUIER origen (archivo de Excel o API de EPM).
+// filas: [{ codImport, codExport, fechaISO: 'YYYY-MM-DD', periodo: 1..24, activaImport, activaExport }]
+// Cada código (importación y exportación) que coincida con un flujo conocido guarda su hora; repetir un día reemplaza lo anterior.
+// exigirCoincidencia: si ninguna fila coincide con un código conocido, falla (archivo equivocado) o, si es false, solo informa 0.
+// Usa la conexión `client` ya abierta (no la abre ni la cierra).
+export const guardarConsumoHorarioFilas = async (client, filas, { exigirCoincidencia = true } = {}) => {
+  await crearTablaFlujoDatosHorarios(client);
 
-    const flujosResult = await client.query("SELECT id, nombre FROM flujo");
-    const flujoPorCodigo = new Map(
-      flujosResult.rows.map((f) => [f.nombre.toUpperCase(), f.id]),
-    );
+  const flujosResult = await client.query("SELECT id, nombre FROM flujo");
+  const flujoPorCodigo = new Map(
+    flujosResult.rows.map((f) => [f.nombre.toUpperCase(), f.id]),
+  );
 
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.readFile(rutaArchivo);
-    const sheet = workbook.worksheets[0];
+  const acumulado = new Map();
+  let filasUsadas = 0;
 
-    const acumulado = new Map();
-    let filasLeidas = 0;
-    let filasUsadas = 0;
+  for (const { codImport, codExport, fechaISO, periodo, activaImport, activaExport } of filas) {
+    if (!fechaISO || !(periodo >= 1 && periodo <= 24)) continue;
+    const registrar = (codigo, valor) => {
+      if (!codigo) return;
+      const idFlujo = flujoPorCodigo.get(String(codigo).trim().toUpperCase());
+      if (!idFlujo) return;
+      filasUsadas++;
+      const clave = `${idFlujo}|${fechaISO}`;
+      if (!acumulado.has(clave)) {
+        acumulado.set(clave, { idFlujo, fecha: fechaISO, periodos: {} });
+      }
+      acumulado.get(clave).periodos[periodo] = Number(valor) || 0;
+    };
+    registrar(codImport, activaImport);
+    registrar(codExport, activaExport);
+  }
 
-    sheet.eachRow((row, rowNumber) => {
-      if (rowNumber === 1) return;
-      filasLeidas++;
-
-      const codImport = row.getCell(2).value;
-      const codExport = row.getCell(3).value;
-      const fechaCell = row.getCell(4).value;
-      const hora = row.getCell(5).value;
-      const activaImport = row.getCell(6).value;
-      const activaExport = row.getCell(8).value;
-
-      if (!fechaCell || !hora) return;
-      const fechaISO =
-        fechaCell instanceof Date
-          ? fechaCell.toISOString().slice(0, 10)
-          : String(fechaCell).slice(0, 10);
-      const periodo = Number(hora);
-      if (!(periodo >= 1 && periodo <= 24)) return;
-
-      const registrar = (codigo, valor) => {
-        if (!codigo) return;
-        const idFlujo = flujoPorCodigo.get(String(codigo).trim().toUpperCase());
-        if (!idFlujo) return;
-        filasUsadas++;
-        const clave = `${idFlujo}|${fechaISO}`;
-        if (!acumulado.has(clave)) {
-          acumulado.set(clave, { idFlujo, fecha: fechaISO, periodos: {} });
-        }
-        acumulado.get(clave).periodos[periodo] = Number(valor) || 0;
-      };
-
-      registrar(codImport, activaImport);
-      registrar(codExport, activaExport);
-    });
-
-    if (acumulado.size === 0) {
+  if (acumulado.size === 0) {
+    if (exigirCoincidencia) {
       throw new Error(
         "Ninguna fila del archivo de consumo coincidió con un código de frontera conocido — ¿importaste primero el archivo de ecuación para este mercado?",
       );
     }
+    return { filasUsadas: 0, diasFlujoGuardados: 0, fechaMinima: null, fechaMaxima: null };
+  }
 
-    const insertQuery = `
-      INSERT INTO flujo_datos_horarios (id_flujo, fecha, ${cols.join(", ")})
-      VALUES ($1, $2, ${cols.map((_, i) => `$${i + 3}`).join(", ")})
-      ON CONFLICT (id_flujo, fecha) DO UPDATE SET
-        ${cols.map((c) => `${c} = EXCLUDED.${c}`).join(", ")},
-        actualizado_en = NOW();
-    `;
+  const insertQuery = `
+    INSERT INTO flujo_datos_horarios (id_flujo, fecha, ${cols.join(", ")})
+    VALUES ($1, $2, ${cols.map((_, i) => `$${i + 3}`).join(", ")})
+    ON CONFLICT (id_flujo, fecha) DO UPDATE SET
+      ${cols.map((c) => `${c} = EXCLUDED.${c}`).join(", ")},
+      actualizado_en = NOW();
+  `;
 
+  try {
     await client.query("BEGIN");
     let procesados = 0;
     for (const { idFlujo, fecha, periodos } of acumulado.values()) {
@@ -414,27 +397,57 @@ export const importarConsumoHorario = async (rutaArchivo, session) => {
     }
     await client.query("COMMIT");
 
-    // Rango de fechas cubierto por el archivo — para que el frontend pueda
-    // precargar el rango de "Traer datos actualizados" sin que el usuario
-    // tenga que volver a escribirlo a mano.
-    const fechasArchivo = Array.from(
-      new Set(Array.from(acumulado.values()).map((v) => v.fecha)),
-    ).sort();
-    const fechaMinima = fechasArchivo[0] ?? null;
-    const fechaMaxima = fechasArchivo[fechasArchivo.length - 1] ?? null;
-
+    // Rango de fechas cubierto — para que el frontend pueda precargar el rango de "Traer datos actualizados".
+    const fechas = Array.from(new Set(Array.from(acumulado.values()).map((v) => v.fecha))).sort();
     invalidarCacheFactorCorreccion();
-
     return {
-      filasLeidas,
       filasUsadas,
       diasFlujoGuardados: procesados,
-      fechaMinima,
-      fechaMaxima,
+      fechaMinima: fechas[0] ?? null,
+      fechaMaxima: fechas[fechas.length - 1] ?? null,
     };
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});
     throw err;
+  }
+};
+
+export const importarConsumoHorario = async (rutaArchivo, session) => {
+  const client = createConectionPG(session);
+  await client.connect();
+  try {
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.readFile(rutaArchivo);
+    const sheet = workbook.worksheets[0];
+
+    const filas = [];
+    let filasLeidas = 0;
+
+    sheet.eachRow((row, rowNumber) => {
+      if (rowNumber === 1) return;
+      filasLeidas++;
+
+      const fechaCell = row.getCell(4).value;
+      const hora = row.getCell(5).value;
+      if (!fechaCell || !hora) return;
+      filas.push({
+        codImport: row.getCell(2).value,
+        codExport: row.getCell(3).value,
+        fechaISO: fechaCell instanceof Date ? fechaCell.toISOString().slice(0, 10) : String(fechaCell).slice(0, 10),
+        periodo: Number(hora),
+        activaImport: row.getCell(6).value,
+        activaExport: row.getCell(8).value,
+      });
+    });
+
+    const resumen = await guardarConsumoHorarioFilas(client, filas);
+    return {
+      filasLeidas,
+      filasUsadas: resumen.filasUsadas,
+      diasFlujoGuardados: resumen.diasFlujoGuardados,
+      fechaMinima: resumen.fechaMinima,
+      fechaMaxima: resumen.fechaMaxima,
+    };
   } finally {
     await client.end();
   }

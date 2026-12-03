@@ -1,0 +1,36 @@
+import { createConectionPG } from "../helpers/connections.js";
+import * as q from "../querys/turnos.entregas.query.js";
+
+// `destino` es la sesión de la empresa o una conexión dentro de una transacción (ver TurnosModel.transaccion).
+const conexion = (destino) => (typeof destino?.query === "function" ? destino : createConectionPG(destino));
+
+export default class TurnosEntregasModel {
+  static instance;
+  static getInstance() {
+    if (!TurnosEntregasModel.instance) TurnosEntregasModel.instance = new TurnosEntregasModel();
+    return TurnosEntregasModel.instance;
+  }
+
+  destinatarios = async (session, rolId, usuarioCod) => (await createConectionPG(session).query(q.destinatarios, [rolId, usuarioCod])).rows;
+
+  asignacionesDe = async (session, cods) => (await createConectionPG(session).query(q.asignacionesDe, [cods])).rows;
+
+  /** Reserva el siguiente número de entrega (dentro de la transacción; se libera al terminarla). */
+  siguienteNumero = async (con) => {
+    await con.query(q.bloquearNumeracion);
+    return Number((await con.query(q.siguienteNumero)).rows[0].numero);
+  };
+
+  insertarEntrega = async (con, { numero, turno, zonaId, seccionId, entrega, recibe, nota }) =>
+    (await con.query(q.insertEntrega, [numero, turno, zonaId, seccionId, entrega, recibe, nota])).rows[0];
+
+  insertarDetalle = async (con, entregaId, modulo, registroId, prioridad) => {
+    await con.query(q.insertDetalle, [entregaId, modulo, registroId, prioridad]);
+  };
+
+  /** Prioridad de la tarea si se transfirió; null si ya no estaba a cargo de quien entrega o no estaba pendiente. */
+  transferirTarea = async (con, modulo, { entrega, recibe, entregaId, id, ajena = false }) => {
+    const { rows } = await con.query(q.transferirTarea(modulo), [entrega, recibe, entregaId, id, ajena]);
+    return rows.length === 1 ? rows[0].prioridad_tarea : null;
+  };
+}
