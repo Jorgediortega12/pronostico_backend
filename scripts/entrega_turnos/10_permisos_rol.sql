@@ -10,7 +10,7 @@
 BEGIN;
 
 CREATE TABLE IF NOT EXISTS "SphaerAI_turnos_rol_permiso" (
-  rol_id          SMALLINT    NOT NULL CHECK (rol_id BETWEEN 1 AND 4),
+  rol_id          SMALLINT    NOT NULL,
   permiso         VARCHAR(60) NOT NULL,
   permitido       BOOLEAN     NOT NULL,
   actualizado_por BIGINT,

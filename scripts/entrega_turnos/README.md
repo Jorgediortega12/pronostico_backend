@@ -39,6 +39,19 @@ las pantallas abiertas se actualizan solas; se ve quién está mirando o editand
   Si el proxy acumula, las notificaciones llegan tarde o en bloque; el resto del módulo no se afecta.
 - Con **varias instancias del backend**, los eventos y la presencia viajan por Redis (canal `turnos:eventos`, claves `turnos:presencia:*`): usa el mismo Redis del `.env`. Sin Redis funciona, pero solo entre las personas conectadas a la misma instancia.
 
+### Roles dinámicos (nuevo)
+
+Los roles ya no son 4 fijos. Nacen los 4 de siempre (ids 1 a 4: Responsable COR, Jefe de turno COR, Operador MT y Operador Descargo; **de fábrica**, no se pueden eliminar, sí renombrar) y desde Configuración → **Roles** se pueden crear más,
+renombrar, cambiarles la descripción y eliminar los creados. Un rol nuevo (id 5 en adelante) puede **empezar con los permisos de otro rol** o sin ninguno; después se ajusta en «Permisos por rol» (que muestra una columna por rol y una casilla
+«a quién puede dar permisos» por cada rol) y se asigna a un perfil en «Perfiles y roles». No se puede eliminar un rol que algún perfil use (el mensaje dice cuáles); al eliminarlo se borran sus permisos y las casillas que otros roles tenían sobre él.
+
+- Tabla `"SphaerAI_turnos_rol"` (`11_roles.sql`; el backend la crea sola la primera vez que se crea un rol, y también quita el límite «rol_id entre 1 y 4» de `perfil_rol` y `rol_permiso` que traían las versiones anteriores del paquete).
+  Sin la tabla todo funciona con los 4 de fábrica. Rutas: `POST /admin/roles`, `PUT /admin/roles/:id`, `DELETE /admin/roles/:id` (todas con `admin.editar`).
+- Un rol creado no tiene «permisos de fábrica»: todo lo que tiene queda guardado. **«Restablecer valores de fábrica»** solo afecta a los 4 de fábrica.
+- Lo que antes dependía del número del rol ahora se decide por permisos: el aviso en vivo a quien ve todas las tareas usa `tareas.acceso_total` (de fábrica, el Responsable COR), no «rol 1»; el nombre del rol sale de la tabla; el rol 1 sigue sin poder quitarse la Configuración.
+  Quien recibe un turno debe tener el mismo rol que quien lo entrega, también con roles nuevos.
+- Pruebas: `probar_roles.mjs` (24 comprobaciones) y las reglas puras en `src/utils/turnosRoles.js` y `turnosPermisos.js`.
+
 ### Todo lo del turno y constancia de lo finalizado (nuevo)
 
 Dos permisos nuevos, editables en Configuración → Permisos por rol (de fábrica: Responsable COR y Jefe de turno; no requieren script SQL):

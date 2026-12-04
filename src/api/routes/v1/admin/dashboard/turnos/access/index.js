@@ -301,6 +301,10 @@ export const adminTipoAlarmaCrear = admin("tipoAlarmaCrear", "Tipo de alarma cre
 export const adminParametroEditar = admin("parametroEditar", "Parámetro actualizado", (s, u, r) => administracion.parametroEditar(s, u, r.params.id, r.body));
 export const adminAsignaciones = admin("asignaciones", "Asignaciones actualizadas", (s, u, r) => administracion.asignacionesEditar(s, u, r.params.cod, r.body));
 export const adminPerfilRol = admin("perfilRol", "Rol del perfil actualizado", (s, u, r) => administracion.perfilRol(s, u, r.params.codperfil, r.body));
+// Roles: se crean, renombran y eliminan desde Configuración → «Roles» (los 4 de fábrica no se eliminan).
+export const adminRolCrear = admin("rolCrear", "Rol creado", (s, u, r) => administracion.rolCrear(s, u, r.body));
+export const adminRolEditar = admin("rolEditar", "Rol actualizado", (s, u, r) => administracion.rolEditar(s, u, r.params.id, r.body));
+export const adminRolEliminar = admin("rolEliminar", "Rol eliminado", (s, u, r) => administracion.rolEliminar(s, u, r.params.id));
 // Permisos por rol (Configuración → «Permisos por rol»): lo que puede hacer cada rol, editable.
 const permisosPorRol = TurnosPermisosService.getInstance();
 export const adminPermisosListar = admin("permisosListar", "Permisos por rol", (s, u) => permisosPorRol.listar(s, u));
@@ -339,7 +343,7 @@ const notificaciones = TurnosNotificaciones.getInstance();
 export const eventosEnVivo = async (req, res) => {
   try {
     const u = await service.usuarioModulo(req.user.session, usuario(req));
-    await tiempoReal.conectar(req.user.session, { cod: u.usuario_cod, rol_id: u.rol_id }, req, res);
+    await tiempoReal.conectar(req.user.session, { cod: u.usuario_cod, rol_id: u.rol_id, acceso_total: u.permisos.has("tareas.acceso_total") }, req, res);
   } catch (err) {
     return handleError(res, err, "turnos.eventos");
   }

@@ -5,11 +5,14 @@
 export const PRESENCIA_TTL_MS = 45000;
 
 /**
- * ¿Le toca a esta conexión el evento? filtro: { todos: true } | { usuarios: [cod], roles: [rol_id] }.
- * Un filtro con usuarios y roles llega a quien cumpla cualquiera de los dos. Un filtro vacío no llega a nadie.
+ * ¿Le toca a esta conexión el evento? filtro: { todos: true } | { usuarios: [cod], roles: [rol_id], accesoTotal: true }.
+ * Un filtro con usuarios, roles y/o accesoTotal llega a quien cumpla cualquiera de ellos. Un filtro vacío no llega a nadie.
+ * accesoTotal llega a quien su rol le da «acceso total a las tareas» (de fábrica, el Responsable COR; como los roles se pueden crear, se decide por el
+ * permiso y no por el número del rol): conexion.acceso_total.
  */
 export const leCorresponde = (conexion, filtro = {}) => {
   if (filtro.todos) return true;
+  if (filtro.accesoTotal && conexion.acceso_total) return true;
   if (Array.isArray(filtro.usuarios) && filtro.usuarios.some((c) => Number(c) === Number(conexion.cod))) return true;
   if (Array.isArray(filtro.roles) && filtro.roles.some((r) => Number(r) === Number(conexion.rol_id))) return true;
   return false;

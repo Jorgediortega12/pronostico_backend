@@ -73,7 +73,7 @@ test("validarMatriz rechaza permisos inexistentes, roles faltantes y editar sin 
   assert.match(validarMatriz(null).error, /Falta la matriz/);
   const sinRol4 = defecto();
   delete sinRol4[4];
-  assert.match(validarMatriz(sinRol4).error, /rol 4/);
+  assert.match(validarMatriz(sinRol4).error, /Operador Descargo/);
   const raro = defecto();
   raro[2] = [...raro[2], "puede.todo"];
   assert.match(validarMatriz(raro).error, /no existe/);

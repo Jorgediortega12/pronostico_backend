@@ -78,7 +78,7 @@ await falla("ni la restablece (403)", () => perm.restablecer(S, o3), 403);
 console.log("\nValidación");
 await falla("sin matriz (400)", () => perm.guardar(S, r1, {}), 400, /Falta la matriz/);
 await falla("un permiso que no existe (400)", () => guardarCon((m) => m[2].push("puede.todo")), 400, /no existe/);
-await falla("un rol sin lista (400)", async () => { const v = await perm.listar(S, r1); const m = { ...v.matriz }; delete m[4]; return perm.guardar(S, r1, { matriz: m }); }, 400, /rol 4/);
+await falla("un rol sin lista (400)", async () => { const v = await perm.listar(S, r1); const m = { ...v.matriz }; delete m[4]; return perm.guardar(S, r1, { matriz: m }); }, 400, /Operador Descargo/);
 await falla("editar sin poder ver (400)", () => guardarCon((m) => quitar(m, 3, "registros.ver")), 400, /también debe poder ver/);
 await caso("tras los rechazos no se guardó nada", async () => assert.equal(Number((await uno(`SELECT count(*) AS n FROM ${tabla}`).catch(() => ({ n: 0 }))).n), 0));
 

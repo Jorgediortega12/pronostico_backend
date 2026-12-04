@@ -44,7 +44,7 @@ export default class TurnosNotificaciones {
       await tiempoReal.publicar(
         session,
         { tipo: "tarea", modulo: m.clave, id, accion, por, fecha: new Date().toISOString() },
-        restringida ? { usuarios: [...destinatarios, yo], roles: [1] } : { todos: true },
+        restringida ? { usuarios: [...destinatarios, yo], accesoTotal: true } : { todos: true },
       );
 
       const texto = textoDeCambio(accion, por.nombre, m.singular, id);
@@ -58,7 +58,7 @@ export default class TurnosNotificaciones {
       const por = { cod: yo, nombre: nombreDe(actor) };
       for (const e of entregas) {
         const dest = Number(e.destinatario);
-        await tiempoReal.publicar(session, { tipo: "lote", accion: "transferencia", tareas: e.tareas, por, fecha: new Date().toISOString() }, { usuarios: [dest, yo], roles: [1] });
+        await tiempoReal.publicar(session, { tipo: "lote", accion: "transferencia", tareas: e.tareas, por, fecha: new Date().toISOString() }, { usuarios: [dest, yo], accesoTotal: true });
         await this.#crearAvisos(session, [dest], { tipo: "transferencia", modulo: null, registroId: null, texto: textoDeTransferencia(por.nombre, e.tareas.length, e.numero), por });
       }
     });
@@ -76,7 +76,7 @@ export default class TurnosNotificaciones {
       const duenios = [fila.usuariocrear_id, fila.usuariorecibetur_id].filter((c) => c != null).map(Number);
       const nuevos = despues.filter((c) => !antes.includes(c) && c !== yo && !duenios.includes(c));
       const afectados = [...new Set([...antes, ...despues, ...duenios, yo])];
-      await tiempoReal.publicar(session, { tipo: "tarea", modulo: m.clave, id, accion: "permisos", por, fecha: new Date().toISOString() }, restringida ? { usuarios: afectados, roles: [1] } : { todos: true });
+      await tiempoReal.publicar(session, { tipo: "tarea", modulo: m.clave, id, accion: "permisos", por, fecha: new Date().toISOString() }, restringida ? { usuarios: afectados, accesoTotal: true } : { todos: true });
       if (nuevos.length) await this.#crearAvisos(session, nuevos, { tipo: "permisos", modulo: m.clave, registroId: id, texto: textoDeCompartida(por.nombre, m.singular, id), por });
 
       // A quien ya tenía acceso y le cambiaron el nivel (por ejemplo de «Solo lectura» a «Colaborador»): se le dice cuál es el nuevo.

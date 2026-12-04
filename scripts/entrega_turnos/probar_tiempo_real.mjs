@@ -53,7 +53,7 @@ const conectar = async (session, cod, rol_id) => {
   res.set = (h) => Object.assign(res.cabeceras, h);
   res.flushHeaders = () => {};
   res.write = (t) => res.escrito.push(t);
-  await hub.conectar(session, { cod, rol_id }, req, res);
+  await hub.conectar(session, { cod, rol_id, acceso_total: Number(rol_id) === 1 }, req, res); // como el controlador: el acceso total sale del permiso (de fábrica, solo el rol 1)
   const eventos = () => res.escrito.filter((t) => t.startsWith("data: ")).map((t) => JSON.parse(t.slice(6)));
   return { cod, req, res, eventos, de: (tipo) => eventos().filter((x) => x.tipo === tipo), cerrar: () => req.emit("close") };
 };

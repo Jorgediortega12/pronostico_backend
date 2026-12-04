@@ -3,8 +3,13 @@ import TurnosModel from "../models/turnos.model.js";
 import TurnosAdminModel from "../models/turnos.admin.model.js";
 import { capitalizar } from "./turnos.registros.service.js";
 import * as q from "../querys/turnos.admin.query.js";
+import * as qRoles from "../querys/turnos.roles.query.js";
+import * as qPermisos from "../querys/turnos.permisos.query.js";
+import { cargarRoles, invalidarRoles, nombresDeRoles } from "./turnos.rolesEmpresa.js";
+import { invalidarAjustes } from "./turnos.permisosRol.js";
 import { MODULOS } from "../utils/turnosModulos.js";
-import { NOMBRE_ROL } from "../utils/turnosPermisos.js";
+import { resolverPermisos } from "../utils/turnosPermisos.js";
+import { esRolDeSistema, siguienteIdRol, validarRol } from "../utils/turnosRoles.js";
 import { TIPO_PRIORIDAD, TURNOS_SUGERIDOS, analizarTurnos, aMinutos, clave, deMinutos, limpiarNombre, tipoDeAlarmaDe } from "../utils/turnosAdmin.js";
 
 const turnos = TurnosService.getInstance();
@@ -37,7 +42,7 @@ export default class TurnosAdminService {
   /** Personas con rol de turnos y sus zonas/secciones asignadas (sin asignaciones = sin restricción). */
   usuarios = async (session, usuarioCod) => {
     await turnos.exigirPermiso(session, usuarioCod, "admin.ver");
-    const [filas, asig] = await Promise.all([datos.filas(session, q.usuariosConRol), datos.filas(session, q.asignaciones)]);
+    const [filas, asig, nombresRol] = await Promise.all([datos.filas(session, q.usuariosConRol), datos.filas(session, q.asignaciones), nombresDeRoles(session)]);
     return {
       usuarios: filas.map((u) => ({
         cod: Number(u.cod),
@@ -45,7 +50,7 @@ export default class TurnosAdminService {
         nombre: nombreDe(u),
         activo: u.estado === "On",
         rol_id: u.rol_id,
-        rol: NOMBRE_ROL[u.rol_id] ?? `Rol ${u.rol_id}`,
+        rol: nombresRol.get(Number(u.rol_id)) ?? `Rol ${u.rol_id}`,
         perfil: u.perfil,
         asignaciones: asig.filter((a) => Number(a.usuario_cod) === Number(u.cod)).map((a) => ({ zona_id: a.zona_id, seccion_id: a.seccion_id })),
       })),
@@ -241,7 +246,7 @@ export default class TurnosAdminService {
   };
 
   /**
-   * Rol de Entrega de turnos de un perfil de SphaerAI (1 Responsable COR … 4 Operador Descargo; null = sin acceso al módulo).
+   * Rol de Entrega de turnos de un perfil de SphaerAI (cualquiera de los roles que existan; null = sin acceso al módulo).
    * Da o quita también el acceso al menú. Para no dejar la empresa sin administración, el último perfil con rol 1 no se puede cambiar,
    * ni nadie puede quitarse a sí mismo el rol 1.
    */
@@ -249,7 +254,7 @@ export default class TurnosAdminService {
     this.#editar(session, usuarioCod, async (con, yo) => {
       const perfil = await this.#existe(con, q.perfilPorCod, codperfil, "El perfil no existe.");
       const rol = body.rol_id === null || body.rol_id === undefined || body.rol_id === "" ? null : entero(body.rol_id);
-      if (rol !== null && ![1, 2, 3, 4].includes(rol)) throw errorHttp(400, "El rol debe ser 1, 2, 3 o 4 (o vacío para quitar el acceso).");
+      if (rol !== null && !(await cargarRoles(session)).some((r) => r.id === rol)) throw errorHttp(400, "El rol indicado no existe (o vacío para quitar el acceso).");
 
       const actual = (await datos.una(con, q.rolDelPerfil, [perfil.cod]))?.rol_id ?? null;
       if (actual === rol) return;
@@ -270,6 +275,74 @@ export default class TurnosAdminService {
         if (menu) await datos.ejecutar(con, q.quitarAccesoAlMenu, [perfil.cod, menu.cod]);
       }
       await this.#auditar(con, yo, "admin_perfil_rol", Number(perfil.cod), { perfil: perfil.nombre, antes: actual, despues: rol });
+    });
+
+  // ── Roles ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  /**
+   * Crea un rol nuevo. body: { nombre, descripcion?, copiar_de? } (copiar_de: el id de un rol cuyos permisos de hoy se copian como punto de partida;
+   * sin él, el rol nace sin permisos). Después se ajusta en «Permisos por rol» y se asigna a perfiles en «Perfiles y roles».
+   */
+  rolCrear = (session, usuarioCod, body = {}) =>
+    this.#editar(session, usuarioCod, async (con, yo) => {
+      const roles = await cargarRoles(session);
+      const v = validarRol(body, roles);
+      if (v.error) throw errorHttp(400, v.error);
+      let copiar = null;
+      if (body.copiar_de !== undefined && body.copiar_de !== null && body.copiar_de !== "") {
+        copiar = entero(body.copiar_de);
+        if (!roles.some((r) => r.id === copiar)) throw errorHttp(400, "El rol del que se copian los permisos no existe.");
+      }
+      await datos.ejecutar(con, qRoles.asegurarTabla);
+      await datos.ejecutar(con, qRoles.sembrar);
+      await datos.ejecutar(con, qPermisos.asegurarTabla);
+      await datos.ejecutar(con, qRoles.quitarLimites);
+      await datos.ejecutar(con, qRoles.bloquear);
+      const id = siguienteIdRol([(await datos.una(con, qRoles.maxId)).id]);
+      if (id === null) throw errorHttp(409, "Ya no caben más roles.");
+      await datos.ejecutar(con, qRoles.insertar, [id, v.nombre, v.descripcion, yo.cod]);
+      let permisos = [];
+      if (copiar !== null) {
+        const ajustes = await datos.filas(con, qPermisos.ajustes);
+        permisos = [...resolverPermisos(copiar, ajustes)];
+        for (const p of permisos) await datos.ejecutar(con, qPermisos.insertar, [id, p, true, yo.cod]);
+      }
+      await this.#auditar(con, yo, "admin_rol_crear", id, { nombre: v.nombre, copiar_de: copiar, permisos: permisos.length });
+    });
+
+  /** Cambia el nombre y la descripción de un rol (también los de fábrica; el número y lo que pueden hacer no cambian). body: { nombre, descripcion? }. */
+  rolEditar = (session, usuarioCod, id, body = {}) =>
+    this.#editar(session, usuarioCod, async (con, yo) => {
+      const roles = await cargarRoles(session);
+      const n = entero(id);
+      const actual = roles.find((r) => r.id === n);
+      if (!actual) throw errorHttp(404, "El rol no existe.");
+      const v = validarRol({ nombre: body.nombre ?? actual.nombre, descripcion: body.descripcion ?? actual.descripcion }, roles, n);
+      if (v.error) throw errorHttp(400, v.error);
+      await datos.ejecutar(con, qRoles.asegurarTabla);
+      await datos.ejecutar(con, qRoles.sembrar);
+      await datos.ejecutar(con, qRoles.actualizar, [n, v.nombre, v.descripcion]);
+      await this.#auditar(con, yo, "admin_rol_editar", n, { antes: { nombre: actual.nombre, descripcion: actual.descripcion }, despues: v });
+    });
+
+  /**
+   * Elimina un rol creado desde Configuración. Los 4 de fábrica no se eliminan, y un rol que algún perfil todavía usa tampoco: primero se cambia el rol
+   * de esos perfiles (así nadie se queda sin rol de un día para otro). Se borran sus permisos y las casillas «puede dar permisos a este rol» de los demás.
+   */
+  rolEliminar = (session, usuarioCod, id) =>
+    this.#editar(session, usuarioCod, async (con, yo) => {
+      const roles = await cargarRoles(session);
+      const n = entero(id);
+      const rol = roles.find((r) => r.id === n);
+      if (!rol) throw errorHttp(404, "El rol no existe.");
+      if (esRolDeSistema(n)) throw errorHttp(409, `«${rol.nombre}» es uno de los roles de fábrica y no se puede eliminar.`);
+      const perfiles = await datos.filas(con, qRoles.perfilesDelRol, [n]);
+      if (perfiles.length > 0) {
+        throw errorHttp(409, `No se puede eliminar «${rol.nombre}»: lo usan ${perfiles.length === 1 ? "el perfil" : "los perfiles"} ${perfiles.map((p) => `«${p.nombre}»`).join(", ")}. Cámbiales el rol en «Perfiles y roles» y vuelve a intentarlo.`);
+      }
+      await datos.ejecutar(con, qPermisos.asegurarTabla);
+      const permisosBorrados = await datos.ejecutar(con, qRoles.borrarPermisosDelRol, [n, `compartir_con.${n}`]);
+      await datos.ejecutar(con, qRoles.eliminar, [n]);
+      await this.#auditar(con, yo, "admin_rol_eliminar", n, { nombre: rol.nombre, permisos_borrados: permisosBorrados });
     });
 
   /** Empezar de cero: crea los turnos del original y las prioridades 01 a 03 (con dos tipos cada una) si todavía no hay ninguno. */
@@ -298,6 +371,8 @@ export default class TurnosAdminService {
     const usuario = await turnos.exigirPermiso(session, usuarioCod, "admin.editar");
     const yo = { cod: Number(usuario.usuario_cod), rol_id: usuario.rol_id };
     await base.transaccion(session, (con) => fn(con, yo));
+    invalidarRoles(session); // roles y permisos pueden haber cambiado: la configuración devuelta ya debe verlos
+    invalidarAjustes(session);
     return this.#armar(session);
   };
 
@@ -351,7 +426,7 @@ export default class TurnosAdminService {
   };
 
   #armar = async (session) => {
-    const [zonas, secciones, listaTurnos, regiones, parametros, perfiles, pendientes] = await Promise.all([
+    const [zonas, secciones, listaTurnos, regiones, parametros, perfiles, pendientes, roles, conteoRoles] = await Promise.all([
       datos.filas(session, q.zonas),
       datos.filas(session, q.secciones),
       datos.filas(session, q.turnos),
@@ -359,7 +434,10 @@ export default class TurnosAdminService {
       datos.filas(session, q.parametrosDePrioridad),
       datos.filas(session, q.perfiles),
       datos.filas(session, q.pendientesPorZona(Object.values(MODULOS))),
+      cargarRoles(session),
+      datos.filas(session, qRoles.conteoPorRol),
     ]);
+    const nombresRol = new Map(roles.map((r) => [r.id, r.nombre]));
 
     const zonasSalida = zonas.map((z) => ({
       id: z.id,
@@ -402,8 +480,11 @@ export default class TurnosAdminService {
       errores_turnos: erroresTurnos,
       regiones,
       prioridades,
-      perfiles: perfiles.map((p) => ({ codperfil: Number(p.codperfil), nombre: p.nombre, rol_id: p.rol_id, rol: p.rol_id ? NOMBRE_ROL[p.rol_id] : null, usuarios: p.usuarios, acceso_menu: p.acceso_menu })),
-      roles: Object.entries(NOMBRE_ROL).map(([id, nombre]) => ({ id: Number(id), nombre })),
+      perfiles: perfiles.map((p) => ({ codperfil: Number(p.codperfil), nombre: p.nombre, rol_id: p.rol_id, rol: p.rol_id ? nombresRol.get(Number(p.rol_id)) ?? `Rol ${p.rol_id}` : null, usuarios: p.usuarios, acceso_menu: p.acceso_menu })),
+      roles: roles.map((r) => {
+        const c = conteoRoles.find((x) => Number(x.rol_id) === r.id);
+        return { id: r.id, nombre: r.nombre, descripcion: r.descripcion, sistema: r.sistema, perfiles: c?.perfiles ?? 0, personas: c?.personas ?? 0 };
+      }),
       pasos,
       listo: pasos.filter((p) => p.bloqueante).every((p) => p.ok),
     };

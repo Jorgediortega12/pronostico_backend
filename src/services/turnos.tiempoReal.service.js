@@ -38,7 +38,7 @@ export default class TurnosTiempoReal {
   estaSuscrito = () => this.#suscrito;
 
   // ── Conexiones ───────────────────────────────────────────────────────────────────────────────────────────────────────
-  /** Abre el flujo de eventos de una persona. usuario: { cod, rol_id }. La respuesta queda abierta hasta que se cierre la pantalla. */
+  /** Abre el flujo de eventos de una persona. usuario: { cod, rol_id, acceso_total }. La respuesta queda abierta hasta que se cierre la pantalla. */
   conectar = async (session, usuario, req, res) => {
     await this.#iniciar();
     const empresa = empresaDe(session);
@@ -54,7 +54,7 @@ export default class TurnosTiempoReal {
     req.socket?.setNoDelay?.(true);
     res.write("retry: 5000\n\n");
 
-    const conexion = { cod: Number(usuario.cod), rol_id: Number(usuario.rol_id), res };
+    const conexion = { cod: Number(usuario.cod), rol_id: Number(usuario.rol_id), acceso_total: Boolean(usuario.acceso_total), res };
     if (!this.#conexiones.has(empresa)) this.#conexiones.set(empresa, new Set());
     this.#conexiones.get(empresa).add(conexion);
     this.#enviar(conexion, { tipo: "listo", suscrito_redis: this.#suscrito });
@@ -107,7 +107,7 @@ export default class TurnosTiempoReal {
   };
 
   /**
-   * Publica un evento para quien corresponda según el filtro ({ todos } | { usuarios, roles }).
+   * Publica un evento para quien corresponda según el filtro ({ todos } | { usuarios, roles, accesoTotal }).
    * Con Redis, lo recibe cada instancia (también esta) y lo reparte; sin Redis, se reparte aquí.
    */
   publicar = async (session, evento, filtro) => {

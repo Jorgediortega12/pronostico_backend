@@ -96,6 +96,9 @@ export default function () {
   router.put("/admin/parametros/:id", controllers.adminParametroEditar);
   router.put("/admin/usuarios/:cod/asignaciones", controllers.adminAsignaciones);
   router.put("/admin/perfiles/:codperfil/rol", controllers.adminPerfilRol);
+  router.post("/admin/roles", controllers.adminRolCrear);
+  router.put("/admin/roles/:id", controllers.adminRolEditar);
+  router.delete("/admin/roles/:id", controllers.adminRolEliminar);
   router.get("/admin/permisos", controllers.adminPermisosListar);
   router.put("/admin/permisos", controllers.adminPermisosGuardar);
   router.post("/admin/permisos/restablecer", controllers.adminPermisosRestablecer);

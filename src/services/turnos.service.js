@@ -2,7 +2,8 @@ import TurnosModel from "../models/turnos.model.js";
 import { MODULOS } from "../utils/turnosModulos.js";
 import { MAX_AREAS, normalizarAreas } from "../utils/turnosAreas.js";
 import { permisosDeRolEnEmpresa } from "./turnos.permisosRol.js";
-import { NOMBRE_ROL, turnoVigente, construirAlcance, permiteAlcance, finDelTurno, minutosEnBogota } from "../utils/turnosPermisos.js";
+import { turnoVigente, construirAlcance, permiteAlcance, finDelTurno, minutosEnBogota } from "../utils/turnosPermisos.js";
+import { nombreDeRol } from "./turnos.rolesEmpresa.js";
 
 const model = TurnosModel.getInstance();
 
@@ -36,7 +37,7 @@ export default class TurnosService {
     if (!usuario) throw errorHttp(403, "No tienes acceso al módulo Entrega de turnos.");
     // permisos: lo que su rol puede hacer en esta empresa (los de fábrica con los ajustes de Configuración → Permisos por rol).
     const permisos = await permisosDeRolEnEmpresa(session, usuario.rol_id);
-    return { ...usuario, rol_nombre: NOMBRE_ROL[usuario.rol_id] ?? `Rol ${usuario.rol_id}`, permisos };
+    return { ...usuario, rol_nombre: await nombreDeRol(session, usuario.rol_id), permisos };
   };
 
   /** Lanza 403 si el rol del usuario no tiene el permiso. Devuelve el usuario del módulo. */
