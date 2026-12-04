@@ -3,7 +3,7 @@ import TurnosService from "./turnos.service.js";
 import TurnosTiempoReal from "./turnos.tiempoReal.service.js";
 import Logger from "../helpers/logger.js";
 import * as q from "../querys/turnos.avisos.query.js";
-import { destinatariosDeAviso, textoDeCambio, textoDeCompartida, textoDeTransferencia } from "../utils/turnosEventos.js";
+import { destinatariosDeAviso, textoDeAccesoQuitado, textoDeCambio, textoDeCompartida, textoDePermisosCambiados, textoDeTransferencia } from "../utils/turnosEventos.js";
 
 const datos = TurnosColaboracionModel.getInstance();
 const turnos = TurnosService.getInstance();
@@ -64,10 +64,11 @@ export default class TurnosNotificaciones {
     });
 
   /**
-   * Cambió quién accede a una tarea. antes y despues: códigos de quienes tenían permiso antes y ahora. Quien lo gana recibe un aviso;
-   * y quienes ganan o pierden acceso (y los dueños) actualizan su pantalla.
+   * Cambió quién accede a una tarea. antes y despues: códigos de quienes tenían permiso antes y ahora. Quien lo gana recibe un aviso; a quien le
+   * cambian el nivel de permisos o le quitan el acceso también (cambios: lo que devuelve cambiosDePermisos). Quienes ganan o pierden acceso
+   * (y los dueños) actualizan su pantalla.
    */
-  permisos = (session, { actor, m, fila, antes, despues, restringida }) =>
+  permisos = (session, { actor, m, fila, antes, despues, restringida, cambios = [] }) =>
     this.#seguro("permisos", async () => {
       const id = Number(fila.id);
       const yo = Number(actor.usuario_cod);
@@ -77,6 +78,15 @@ export default class TurnosNotificaciones {
       const afectados = [...new Set([...antes, ...despues, ...duenios, yo])];
       await tiempoReal.publicar(session, { tipo: "tarea", modulo: m.clave, id, accion: "permisos", por, fecha: new Date().toISOString() }, restringida ? { usuarios: afectados, roles: [1] } : { todos: true });
       if (nuevos.length) await this.#crearAvisos(session, nuevos, { tipo: "permisos", modulo: m.clave, registroId: id, texto: textoDeCompartida(por.nombre, m.singular, id), por });
+
+      // A quien ya tenía acceso y le cambiaron el nivel (por ejemplo de «Solo lectura» a «Colaborador»): se le dice cuál es el nuevo.
+      const aQuien = (c) => c !== yo && !duenios.includes(c);
+      for (const c of cambios.filter((x) => x.tipo === "persona" && x.antesPermisos && x.despuesPermisos && aQuien(x.id))) {
+        await this.#crearAvisos(session, [c.id], { tipo: "permisos", modulo: m.clave, registroId: id, texto: textoDePermisosCambiados(por.nombre, m.singular, id, `tienes el nivel «${c.despues}»`), por });
+      }
+      // A quien le quitaron el acceso (solo si la tarea sigue restringida: si se abrió a todos, nadie pierde nada).
+      const quitados = restringida ? antes.filter((c) => !despues.includes(c) && aQuien(c)) : [];
+      if (quitados.length) await this.#crearAvisos(session, quitados, { tipo: "permisos", modulo: m.clave, registroId: id, texto: textoDeAccesoQuitado(por.nombre, m.singular, id), por });
     });
 
   // ── Avisos de una persona ────────────────────────────────────────────────────────────────────────────────────────────

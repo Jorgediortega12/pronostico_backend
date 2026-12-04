@@ -6,6 +6,7 @@ import { conOpciones, capitalizar } from "./turnos.registros.service.js";
 import { MODULOS, moduloPorClave } from "../utils/turnosModulos.js";
 import { permiteAlcance } from "../utils/turnosPermisos.js";
 import { fechaLocalColombia } from "../utils/turnosRegistros.js";
+import { alcanceDelTurno } from "../utils/turnosAlcanceTurno.js";
 import { construirInformeExcel, fechaParaExcel } from "../utils/turnosInformeExcel.js";
 import { claveEmpresa, rutaInforme, guardarArchivo, leerArchivo } from "../utils/turnosArchivos.js";
 
@@ -49,6 +50,8 @@ const celda = (m, clave, fila) => {
 
 /**
  * Informe diario de operación: las tareas pendientes de la zona que están a cargo de quien lo genera y marcadas «A informe diario».
+ * Con el permiso «Reportar y transferir todo lo del turno» también las que creó otra persona y nadie tiene a cargo; con «Dejar constancia
+ * de lo finalizado» suma las tareas finalizadas desde el inicio del turno, que salen con fondo verde claro solo como trazabilidad.
  * Se descarga cuando se quiere, y se genera y guarda automáticamente al transferir el turno (roles que deciden sobre el informe).
  */
 export default class TurnosInformeService {
@@ -59,7 +62,8 @@ export default class TurnosInformeService {
   }
 
   /**
-   * Genera el Excel. opciones: { zona_id, receptores: [cod] (quienes reciben el turno; vacío = sin indicar), almacenar }.
+   * Genera el Excel. opciones: { zona_id, receptores: [cod] (quienes reciben el turno; vacío = sin indicar), almacenar,
+   *   todas (lo del turno aunque no lo haya creado), constancia (suma las finalizadas), desde (inicio del turno, ISO) }.
    * Devuelve { buffer, nombre, id (si se guardó) }.
    */
   generar = async (session, usuarioCod, opciones = {}, ahora = new Date()) => {
@@ -70,7 +74,8 @@ export default class TurnosInformeService {
     const yo = Number(ctx.usuario.usuario_cod);
     const fechaLocal = fechaLocalColombia(ahora);
 
-    const secciones = await this.#secciones(session, zonaId, yo);
+    const turno = alcanceDelTurno(ctx.usuario, opciones, ahora);
+    const { secciones, constancias } = await this.#secciones(session, zonaId, yo, turno);
     const receptores = [...new Set((opciones.receptores ?? []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
     const personas = await informes.personas(session, [yo, ...receptores]);
     const entrega = personas.find((p) => Number(p.cod) === yo);
@@ -81,6 +86,7 @@ export default class TurnosInformeService {
       titulo: "INFORME DIARIO DE OPERACIÓN",
       meta: `Zona: ${zona?.nombre ?? "Sin asignar"} · Generado: ${fechaLegible(fechaLocal)} · Entrega: ${entrega ? nombreDe(entrega) : "—"}`,
       secciones,
+      constancias,
       entrega: { nombre: entrega ? nombreDe(entrega) : "", firma: entrega ? await leerArchivo(entrega.firma_imagen) : null },
       recibe: {
         nombre: quienesRecibe.map(nombreDe).join(", "),
@@ -110,6 +116,8 @@ export default class TurnosInformeService {
     const ctx = await turnos.baseDeUsuario(session, usuarioCod);
     this.#exigir(ctx, "informe.generar");
     const yo = Number(ctx.usuario.usuario_cod);
+    const permisos = ctx.usuario.permisos;
+    const opcionesMarca = { ajenas: permisos.has("turno.reportar_todo") };
     const lista = body.marcas;
     if (!Array.isArray(lista) || lista.length === 0) throw errorHttp(400, "No hay cambios para guardar.");
     if (lista.length > MAX_MARCAS) throw errorHttp(400, `Puedes cambiar hasta ${MAX_MARCAS} tareas a la vez.`);
@@ -128,7 +136,7 @@ export default class TurnosInformeService {
     const resultado = await base.transaccion(session, async (con) => {
       let n = 0;
       for (const c of cambios) {
-        if (!(await informes.marcarInforme(con, c.m, c.incluir, yo, c.id))) throw errorHttp(409, "Una tarea ya no está a tu cargo. Actualiza la lista e inténtalo de nuevo.");
+        if (!(await informes.marcarInforme(con, c.m, c.incluir, yo, c.id, opcionesMarca))) throw errorHttp(409, "Una tarea ya no está a tu cargo. Actualiza la lista e inténtalo de nuevo.");
         n++;
       }
       await base.insertAuditoria(con, {
@@ -171,15 +179,23 @@ export default class TurnosInformeService {
   };
 
   /** Bloques del informe en el orden del original, con una tabla por región o sección donde corresponde. */
-  #secciones = async (session, zonaId, yo) => {
+  #secciones = async (session, zonaId, yo, turno = {}) => {
+    let constancias = 0;
     const definiciones = Object.values(MODULOS).filter((m) => m.informe).sort((a, b) => a.informe.orden - b.informe.orden); // solo los que salen en el informe
     const salida = [];
     for (const def of definiciones) {
       const m = await conOpciones(session, def);
-      const filas = await registros.misTareas(session, m, zonaId, yo, { soloInforme: true, ascendente: true });
+      const pendientes = await registros.misTareas(session, m, zonaId, yo, { soloInforme: true, ascendente: true, delTurno: turno.todas === true });
+      const resueltas = turno.constancia ? await registros.resueltasDelTurno(session, m, zonaId, { desde: turno.desde, visiblePara: turno.visiblePara ?? null }) : [];
+      constancias += resueltas.length;
+      const filas = [...pendientes, ...resueltas.map((f) => ({ ...f, __constancia: true }))];
       const cabecera = (clave) => m.informe.cabeceras?.[clave] ?? (clave === "estado" ? "Estado" : m.campos.find((c) => c.clave === clave).etiqueta);
       const cabeceras = m.informe.columnas.map(cabecera);
-      const aFilas = (lista) => lista.map((f) => m.informe.columnas.map((c) => celda(m, c, f)));
+      const aFilas = (lista) =>
+        lista.map((f) => {
+          const valores = m.informe.columnas.map((c) => celda(m, c, f));
+          return f.__constancia ? { valores, constancia: true } : valores;
+        });
 
       let tablas;
       const agrupar = m.informe.agruparPor;
@@ -199,6 +215,6 @@ export default class TurnosInformeService {
       }
       salida.push({ bloque: m.informe.bloque, subtitulo: m.informe.subtitulo, tablas });
     }
-    return salida;
+    return { secciones: salida, constancias };
   };
 }

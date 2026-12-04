@@ -9,6 +9,7 @@ import { PERMISOS_TAREA, esDuenio, permisosEfectivos, puedeCompartir } from "../
 import { ACCIONES_QUE_MODIFICAN } from "../utils/turnosHistorial.js";
 import { fechaLocalColombia, puedeVerRegistro, resumenErrores, validarCampos, validarRangoFechas, valorInformeDiario } from "../utils/turnosRegistros.js";
 import { leerAreasConsulta } from "../utils/turnosAreas.js";
+import { alcanceDelTurno, bandera } from "../utils/turnosAlcanceTurno.js";
 
 const turnos = TurnosService.getInstance();
 const base = TurnosModel.getInstance();
@@ -397,19 +398,30 @@ export default class TurnosRegistrosService {
   /**
    * Informe de tareas ("Mi turno"): mis pendientes de la zona, módulo por módulo. Son las que creé y nadie ha recibido
    * más las que otra persona me transfirió. consulta: { zona_id }.
+   * Con el permiso «Reportar y transferir todo lo del turno» (consulta.todas) suma las que creó otra persona y nadie tiene a cargo (marcadas
+   * `de_otra_persona`); con «Dejar constancia de lo finalizado» (consulta.constancia, consulta.desde = inicio del turno) suma las finalizadas
+   * (marcadas `constancia`), que no cuentan como pendientes. Sin esas opciones la respuesta es la de siempre.
    */
   miTurno = async (session, usuarioCod, consulta = {}) => {
     const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.ver");
     const zonaId = this.#zonaConsultada(alcance, consulta);
+    const yo = Number(usuario.usuario_cod);
+    const turno = bandera(consulta.todas) || bandera(consulta.constancia) ? alcanceDelTurno(usuario, consulta) : null;
+    const mia = (f) => (f.creador?.cod === yo && !f.receptor) || f.receptor?.cod === yo;
     const salida = [];
-    const resumen = { total: 0, transferidas: 0, por_revisar: 0, informe_diario: 0 };
+    const resumen = { total: 0, transferidas: 0, por_revisar: 0, informe_diario: 0, de_otras: 0, constancias: 0 };
     for (const m of Object.values(MODULOS)) {
-      const filas = await adaptarFilas(session, m, await registros.misTareas(session, m, zonaId, Number(usuario.usuario_cod)), usuario);
-      salida.push({ clave: m.clave, total: filas.length, filas });
-      resumen.total += filas.length;
-      resumen.transferidas += filas.filter((f) => f.transferida).length;
-      resumen.por_revisar += filas.filter((f) => f.por_revisar).length;
-      resumen.informe_diario += filas.filter((f) => f.informediario).length;
+      const crudas = await registros.misTareas(session, m, zonaId, yo, turno?.todas ? { delTurno: true } : {});
+      const pendientes = (await adaptarFilas(session, m, crudas, usuario)).map((f) => ({ ...f, de_otra_persona: !mia(f) }));
+      const finalizadas = turno?.constancia ? await registros.resueltasDelTurno(session, m, zonaId, { desde: turno.desde, visiblePara: turno.visiblePara }) : [];
+      const constancias = (await adaptarFilas(session, m, finalizadas, usuario)).map((f) => ({ ...f, de_otra_persona: false, constancia: true }));
+      salida.push({ clave: m.clave, total: pendientes.length + constancias.length, pendientes: pendientes.length, constancias: constancias.length, filas: [...pendientes, ...constancias] });
+      resumen.total += pendientes.length;
+      resumen.transferidas += pendientes.filter((f) => f.transferida).length;
+      resumen.por_revisar += pendientes.filter((f) => f.por_revisar).length;
+      resumen.informe_diario += pendientes.filter((f) => f.informediario).length;
+      resumen.de_otras += pendientes.filter((f) => f.de_otra_persona).length;
+      resumen.constancias += constancias.length;
     }
     return { zona_id: Array.isArray(zonaId) ? zonaId[0].zonaId : zonaId, resumen, modulos: salida };
   };

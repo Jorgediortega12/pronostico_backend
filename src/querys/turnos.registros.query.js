@@ -110,6 +110,27 @@ const condicionMias = (usuarioCod, p) => {
   return `((r.usuariocrear_id = ${yo} AND r.usuariorecibetur_id IS NULL) OR r.usuariorecibetur_id = ${yo})`;
 };
 
+/** Una tarea sin restricción de acceso (la ve y opera cualquiera con acceso a la zona). */
+export const tareaAbierta = (m) => `NOT EXISTS (SELECT 1 FROM "SphaerAI_turnos_tarea_acceso" ta WHERE ta.modulo = '${m.clave}' AND ta.registro_id = r.id)`;
+
+/** Lo del turno: lo mío (la creé sin que nadie la recibiera, o me la transfirieron) y lo abierto que nadie más tiene a cargo, lo haya creado quien lo haya creado. */
+const condicionDelTurno = (m, usuarioCod, p) => {
+  const yo = p(usuarioCod);
+  return `(r.usuariorecibetur_id = ${yo} OR (r.usuariorecibetur_id IS NULL AND (r.usuariocrear_id = ${yo} OR ${tareaAbierta(m)})))`;
+};
+
+/**
+ * Tareas ya finalizadas de la zona desde `desde` (inicio del turno): se incluyen solo como constancia en el informe y en la entrega.
+ * visiblePara: solo lo que esa persona puede ver (null = todo).
+ */
+export const resueltasDelTurno = (m, zonaId, { desde, visiblePara = null, soloInforme = false } = {}) => {
+  const { params, p } = parametros();
+  const visible = visiblePara == null ? "" : ` AND ${condicionVisible(m, p(visiblePara))}`;
+  const donde = `WHERE r.estado = 2 AND ${condicionZona(zonaId, p)} AND r.fechacrearfin >= ${p(desde)}::timestamptz${visible}${soloInforme ? " AND r.informediario = 1" : ""}`;
+  const orden = m.fechaInicio ? `r.${m.fechaInicio} ASC NULLS LAST, r.id ASC` : "r.id ASC";
+  return { sql: `${seleccion(m)} ${desdeYJoins(m)} ${donde} ORDER BY ${orden} LIMIT 500`, params };
+};
+
 const parametros = () => {
   const params = [];
   const p = (v) => {
@@ -119,10 +140,15 @@ const parametros = () => {
   return { params, p };
 };
 
-/** opciones: { soloInforme: solo las marcadas para el informe diario, ascendente: del más antiguo al más reciente }. */
-export const misTareas = (m, zonaId, usuarioCod, { soloInforme = false, ascendente = false } = {}) => {
+/**
+ * opciones: { soloInforme: solo las marcadas para el informe diario, ascendente: del más antiguo al más reciente,
+ *   delTurno: además de lo mío, lo pendiente de la zona que creó otra persona y nadie tiene a cargo, si es una tarea abierta (una restringida de otra
+ *   persona solo se transfiere con su propio permiso, por el camino de «compartidas conmigo»). }.
+ */
+export const misTareas = (m, zonaId, usuarioCod, { soloInforme = false, ascendente = false, delTurno = false } = {}) => {
   const { params, p } = parametros();
-  const donde = `WHERE r.estado = 1 AND ${condicionZona(zonaId, p)} AND ${condicionMias(usuarioCod, p)}${soloInforme ? " AND r.informediario = 1" : ""}`;
+  const quien = delTurno ? condicionDelTurno(m, usuarioCod, p) : condicionMias(usuarioCod, p);
+  const donde = `WHERE r.estado = 1 AND ${condicionZona(zonaId, p)} AND ${quien}${soloInforme ? " AND r.informediario = 1" : ""}`;
   const sentido = ascendente ? "ASC" : "DESC";
   const orden = m.fechaInicio ? `r.${m.fechaInicio} ${sentido} NULLS LAST, r.id ${sentido}` : `r.id ${sentido}`;
   return { sql: `${seleccion(m)} ${desdeYJoins(m)} ${donde} ORDER BY ${orden} LIMIT 500`, params };

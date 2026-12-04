@@ -29,8 +29,8 @@ export default class TurnosEntregasModel {
   };
 
   /** Prioridad de la tarea si se transfirió; null si ya no estaba a cargo de quien entrega o no estaba pendiente. */
-  transferirTarea = async (con, modulo, { entrega, recibe, entregaId, id, ajena = false }) => {
-    const { rows } = await con.query(q.transferirTarea(modulo), [entrega, recibe, entregaId, id, ajena]);
+  transferirTarea = async (con, modulo, { entrega, recibe, entregaId, id, ajena = false, delTurno = false }) => {
+    const { rows } = await con.query(q.transferirTarea(modulo), [entrega, recibe, entregaId, id, ajena, delTurno]);
     return rows.length === 1 ? rows[0].prioridad_tarea : null;
   };
 }

@@ -10,7 +10,9 @@ export default class TurnosInformeModel {
     return TurnosInformeModel.instance;
   }
 
-  marcarInforme = async (destino, modulo, incluir, usuarioCod, id) => (await conexion(destino).query(q.marcarInforme(modulo), [incluir ? 1 : 0, usuarioCod, id])).rowCount === 1;
+  /** ajenas: puede reportar lo del turno aunque lo haya creado otra persona. */
+  marcarInforme = async (destino, modulo, incluir, usuarioCod, id, { ajenas = false } = {}) =>
+    (await conexion(destino).query(q.marcarInforme(modulo), [incluir ? 1 : 0, usuarioCod, id, ajenas])).rowCount === 1;
 
   personas = async (session, cods) => (cods.length ? (await createConectionPG(session).query(q.personas, [cods])).rows : []);
 

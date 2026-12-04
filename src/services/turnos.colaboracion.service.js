@@ -9,7 +9,7 @@ import { ESTADO, MODULOS } from "../utils/turnosModulos.js";
 import { NOMBRE_ROL, construirAlcance, permiteAlcance, puedeDarPermisosA } from "../utils/turnosPermisos.js";
 import { ETIQUETA_PERMISO, PERMISOS_TAREA, PLANTILLAS, esDuenio, normalizarPermisos, plantillaDe, puedeAbrirATodos, puedeCompartir } from "../utils/turnosAcceso.js";
 import { clave, limpiarNombre } from "../utils/turnosAdmin.js";
-import { construirEvento } from "../utils/turnosHistorial.js";
+import { cambiosDePermisos, construirEvento } from "../utils/turnosHistorial.js";
 import { puedeVerRegistro } from "../utils/turnosRegistros.js";
 import * as q from "../querys/turnos.colaboracion.query.js";
 import { conPermiso as consultaConPermiso } from "../querys/turnos.avisos.query.js";
@@ -231,6 +231,7 @@ export default class TurnosColaboracionService {
     const quitadosPorCascada = cascada.map((f) => ({ tipo: f.tipo, id: f.id, nombre: previas.get(par(f))?.nombre ?? "(ya no existe)" }));
     const conPermisoAntes = (await datos.filas(session, consultaConPermiso, [m.clave, Number(fila.id)])).map((r) => Number(r.cod));
 
+    let concesionesDespues = [];
     await base.transaccion(session, async (con) => {
       await datos.ejecutar(con, q.borrarConcesiones, [m.clave, Number(fila.id)]);
       if (body.restringida) {
@@ -239,14 +240,15 @@ export default class TurnosColaboracionService {
       } else {
         await datos.ejecutar(con, q.abrir, [m.clave, Number(fila.id)]);
       }
-      const despues = body.restringida ? await this.#concesiones(con, m.clave, Number(fila.id)) : [];
+      concesionesDespues = body.restringida ? await this.#concesiones(con, m.clave, Number(fila.id)) : [];
       await base.insertAuditoria(con, {
         usuarioCod: yo, rolId: usuario.rol_id, accion: "permisos", modulo: m.clave, registroId: Number(fila.id),
-        detalle: { restringida: { antes: permisos.restringida, despues: body.restringida }, concesiones: { antes: this.#paraAuditoria(antes), despues: this.#paraAuditoria(despues) }, ...(quitadosPorCascada.length ? { quitados_por_cascada: quitadosPorCascada } : {}) },
+        detalle: { restringida: { antes: permisos.restringida, despues: body.restringida }, concesiones: { antes: this.#paraAuditoria(antes), despues: this.#paraAuditoria(concesionesDespues) }, ...(quitadosPorCascada.length ? { quitados_por_cascada: quitadosPorCascada } : {}) },
       });
     });
     const conPermisoDespues = body.restringida ? (await datos.filas(session, consultaConPermiso, [m.clave, Number(fila.id)])).map((r) => Number(r.cod)) : [];
-    notificaciones.permisos(session, { actor: usuario, m, fila, antes: conPermisoAntes, despues: conPermisoDespues, restringida: body.restringida });
+    const cambios = cambiosDePermisos(this.#paraAuditoria(antes), this.#paraAuditoria(concesionesDespues));
+    notificaciones.permisos(session, { actor: usuario, m, fila, antes: conPermisoAntes, despues: conPermisoDespues, restringida: body.restringida, cambios });
     return { ...(await this.acceso(session, usuarioCod, claveModulo, id)), quitados_por_cascada: quitadosPorCascada };
   };
 
@@ -295,7 +297,7 @@ export default class TurnosColaboracionService {
     for (const c of definicion.campos.filter((x) => x.tipo === "catalogo")) {
       if (!catalogos[c.catalogo]) catalogos[c.catalogo] = new Map((await registros.catalogo(session, c.catalogo)).map((r) => [Number(r.id), r.nombre]));
     }
-    const ctx = { usuarios: new Map(nombres.map((n) => [Number(n.cod), n.nombre ?? n.usuario])), catalogos };
+    const ctx = { usuarios: new Map(nombres.map((n) => [Number(n.cod), n.nombre ?? n.usuario])), catalogos, tarea: { modulo: m.clave, id: Number(fila.id) } };
     const eventos = filas.map((f) => construirEvento(f, definicion, ctx));
     return { modulo: m.clave, id: Number(fila.id), total: eventos.length, eventos };
   };
@@ -373,7 +375,18 @@ export default class TurnosColaboracionService {
     const integrantes = equipos.length ? await datos.filas(session, q.miembros, [equipos.map((e) => Number(e.id))]) : [];
     return {
       personas: conZona.map((p) => ({ cod: Number(p.cod), usuario: p.usuario, nombre: nombreDe(p), rol_id: p.rol_id, rol: NOMBRE_ROL[p.rol_id] })),
-      equipos: equipos.map((e) => ({ id: Number(e.id), nombre: e.nombre, miembros: integrantes.filter((i) => Number(i.equipo_id) === Number(e.id)).length })),
+      // `integrantes`: las personas del equipo a las que se les puede dar permiso en esta tarea (activas, a cargo de quien comparte y con acceso a la zona):
+      // la pantalla las usa para elegir el permiso de cada una por separado en lugar de uno solo para todo el equipo.
+      equipos: equipos.map((e) => {
+        const delEquipo = integrantes.filter((i) => Number(i.equipo_id) === Number(e.id));
+        const elegibles = delEquipo.map((i) => conZona.find((p) => Number(p.cod) === Number(i.cod))).filter(Boolean);
+        return {
+          id: Number(e.id),
+          nombre: e.nombre,
+          miembros: delEquipo.length,
+          integrantes: elegibles.map((p) => ({ cod: Number(p.cod), usuario: p.usuario, nombre: nombreDe(p), rol_id: p.rol_id, rol: NOMBRE_ROL[p.rol_id] })),
+        };
+      }),
     };
   };
 

@@ -282,7 +282,8 @@ await caso("el historial lista, de lo más reciente a lo más antiguo, quién hi
   const tr = h.eventos.find((e) => e.accion === "transferencia");
   assert.equal(tr.usuario.cod, o2);
   assert.match(tr.detalle, /^A .+, turno TARDE, entrega N\.° \d+\.$/);
-  assert.match(h.eventos.find((e) => e.accion === "permisos").detalle, /restringida|permiso/i);
+  const p = h.eventos.find((e) => e.accion === "permisos");
+  assert.ok(p.cambios.length > 0 || /restringida|abierta/i.test(p.detalle ?? ""), "el cambio de permisos se describe (quién cambió y de qué a qué)");
 });
 await caso("el historial de una tarea no mezcla las de otra", async () => {
   const h = await col.historial(S, jefe, M, C.id);

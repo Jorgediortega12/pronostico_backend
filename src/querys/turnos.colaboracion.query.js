@@ -91,6 +91,6 @@ export const historial = `
   SELECT a.id, a.fecha, a.usuario_cod, a.rol_id, a.accion, a.detalle, ${NOMBRE_PERSONA("u")} AS usuario_nombre
   FROM "SphaerAI_turnos_auditoria" a LEFT JOIN usu_usuario u ON u.cod = a.usuario_cod
   WHERE (a.modulo = $1 AND a.registro_id = $2 AND a.accion <> 'inicio_turno')
-     OR (a.accion = 'transferencia' AND a.detalle -> 'tareas' @> $3::jsonb)
+     OR (a.accion = 'transferencia' AND (a.detalle -> 'tareas' @> $3::jsonb OR a.detalle -> 'constancias' @> $3::jsonb))
   ORDER BY a.id DESC
   LIMIT 500`;

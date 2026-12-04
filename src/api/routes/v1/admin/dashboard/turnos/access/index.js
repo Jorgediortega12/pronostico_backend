@@ -10,6 +10,7 @@ import TurnosNotificaciones from "../../../../../../../services/turnos.notificac
 import TurnosTiempoReal from "../../../../../../../services/turnos.tiempoReal.service.js";
 import Logger from "../../../../../../../helpers/logger.js";
 import { SuccessResponse, InternalError, responseError } from "../../../../../../../helpers/api.response.js";
+import { bandera } from "../../../../../../../utils/turnosAlcanceTurno.js";
 
 const service = TurnosService.getInstance();
 
@@ -193,7 +194,8 @@ const enviarExcel = (res, { buffer, nombre }) => {
 
 export const descargarInforme = async (req, res) => {
   try {
-    return enviarExcel(res, await informe.generar(req.user.session, usuario(req), { zona_id: req.query.zona_id }));
+    const { zona_id, todas, constancia, desde } = req.query;
+    return enviarExcel(res, await informe.generar(req.user.session, usuario(req), { zona_id, todas: bandera(todas), constancia: bandera(constancia), desde }));
   } catch (err) {
     return errorRegistro(res, err, "turnos.informe.generar");
   }

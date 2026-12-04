@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import ExcelJS from "exceljs";
-import { construirInformeExcel, fechaParaExcel } from "./turnosInformeExcel.js";
+import { construirInformeExcel, fechaParaExcel, FONDO_CONSTANCIA } from "./turnosInformeExcel.js";
 
 const PNG_1X1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 
@@ -94,4 +94,37 @@ test("la hoja queda lista para imprimir: carta horizontal a una página de ancho
   const hoja = await cargar(await construirInformeExcel(base));
   assert.equal(hoja.pageSetup.orientation, "landscape");
   assert.equal(hoja.pageSetup.fitToWidth, 1);
+});
+
+test("las filas de constancia salen con fondo verde claro y el informe trae la leyenda; las normales no", async () => {
+  const datos = {
+    ...base,
+    constancias: 1,
+    secciones: [
+      {
+        bloque: "RTU PERTURBADAS",
+        tablas: [
+          {
+            cabeceras: ["Subestación", "Equipo"],
+            filas: [["EL CARMEN", "PENDIENTE-1"], { valores: ["LA SIERRA", "FINALIZADA-1"], constancia: true }],
+          },
+        ],
+      },
+    ],
+  };
+  const hoja = await cargar(await construirInformeExcel(datos));
+  const fila = (texto) => {
+    let encontrada = null;
+    hoja.eachRow((f) => {
+      if (f.getCell(1).value === texto) encontrada = f;
+    });
+    return encontrada;
+  };
+  const fondo = (f) => f.getCell(1).fill?.fgColor?.argb;
+  assert.equal(fondo(fila("LA SIERRA")), FONDO_CONSTANCIA);
+  assert.equal(fondo(fila("EL CARMEN")), undefined);
+  assert.ok(textos(hoja).some((f) => f.some((t) => /fondo verde claro/.test(t))), "debe traer la leyenda");
+
+  const sin = await cargar(await construirInformeExcel({ ...datos, constancias: 0 }));
+  assert.ok(!textos(sin).some((f) => f.some((t) => /fondo verde claro/.test(t))), "sin constancias no hay leyenda");
 });

@@ -59,6 +59,12 @@ export default class TurnosRegistrosModel {
     return (await createConectionPG(session).query(sql, params)).rows;
   };
 
+  /** Finalizadas de la zona desde `desde` (constancia del turno). */
+  resueltasDelTurno = async (session, modulo, zonaId, opciones) => {
+    const { sql, params } = q.resueltasDelTurno(modulo, zonaId, opciones);
+    return (await createConectionPG(session).query(sql, params)).rows;
+  };
+
   compartidasConmigo = async (session, modulo, usuarioCod) => {
     const { sql, params } = q.compartidasConmigo(modulo, usuarioCod);
     return (await createConectionPG(session).query(sql, params)).rows;

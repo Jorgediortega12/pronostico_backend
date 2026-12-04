@@ -8,6 +8,8 @@ const ANCHOS = [26, 26, 22, 22, 19, 19, 17, 55];
 const VERDE_OSCURO = "FF00703D";
 const VERDE_CLARO = "FFE7F5EE";
 const GRIS = "FFF2F2F2";
+/** Fondo de las tareas ya finalizadas que se incluyen solo como constancia del turno (trazabilidad). */
+export const FONDO_CONSTANCIA = "FFD6F0DF";
 const BORDE = { style: "thin", color: { argb: "FFBFBFBF" } };
 const BORDES = { top: BORDE, left: BORDE, bottom: BORDE, right: BORDE };
 const FORMATO_FECHA = "dd/mm/yyyy hh:mm";
@@ -41,10 +43,13 @@ const filaCompleta = (hoja, texto, { negrita = true, tamano = 11, color, fondo, 
   return fila;
 };
 
-/** Tabla: cabeceras y filas. La última columna se extiende hasta el borde para que las observaciones tengan espacio. */
+/**
+ * Tabla: cabeceras y filas. La última columna se extiende hasta el borde para que las observaciones tengan espacio.
+ * Una fila puede ser un arreglo de valores o { valores, constancia: true }: las de constancia salen con fondo verde claro.
+ */
 const tabla = (hoja, cabeceras, filas) => {
   const n = cabeceras.length;
-  const dibujar = (valores, esCabecera) => {
+  const dibujar = (valores, esCabecera, constancia = false) => {
     const fila = hoja.addRow(valores);
     if (n < COLUMNAS) hoja.mergeCells(fila.number, n, fila.number, COLUMNAS);
     for (let col = 1; col <= COLUMNAS; col++) {
@@ -54,8 +59,9 @@ const tabla = (hoja, cabeceras, filas) => {
       if (esCabecera) {
         c.font = { bold: true };
         rellenar(c, GRIS);
-      } else if (c.value instanceof Date) {
-        c.numFmt = FORMATO_FECHA;
+      } else {
+        if (c.value instanceof Date) c.numFmt = FORMATO_FECHA;
+        if (constancia) rellenar(c, FONDO_CONSTANCIA);
       }
     }
     return fila;
@@ -67,13 +73,17 @@ const tabla = (hoja, cabeceras, filas) => {
     fila.getCell(1).font = { italic: true, color: { argb: "FF797777" } };
     return;
   }
-  for (const f of filas) dibujar(f, false);
+  for (const f of filas) {
+    if (Array.isArray(f)) dibujar(f, false);
+    else dibujar(f.valores, false, f.constancia === true);
+  }
 };
 
 /**
  * datos: {
  *   titulo, meta (texto de una línea bajo el título),
- *   secciones: [{ bloque, subtitulo?, tablas: [{ titulo?, cabeceras: string[], filas: (string|number|Date|null)[][] }] }],
+ *   secciones: [{ bloque, subtitulo?, tablas: [{ titulo?, cabeceras: string[], filas: ((string|number|Date|null)[] | { valores, constancia })[] }] }],
+ *   constancias (opcional): cuántas filas van como constancia; si hay, se agrega una leyenda bajo el título,
  *   entrega: { nombre, firma (Buffer|null) }, recibe: { nombre, firma }
  * }
  * Devuelve un Buffer .xlsx.
@@ -90,6 +100,11 @@ export const construirInformeExcel = async (datos) => {
 
   filaCompleta(hoja, datos.titulo, { tamano: 16, color: "FFFFFFFF", fondo: VERDE_OSCURO, alto: 30, alineacion: "center" });
   if (datos.meta) filaCompleta(hoja, datos.meta, { negrita: false, tamano: 10, alineacion: "center", color: "FF555555" });
+  if (datos.constancias > 0) {
+    filaCompleta(hoja, "Las filas con fondo verde claro son tareas ya finalizadas durante el turno: se incluyen solo como constancia y trazabilidad, no quedan pendientes.", {
+      negrita: false, tamano: 9, cursiva: true, alineacion: "center", color: "FF1F5132", fondo: FONDO_CONSTANCIA,
+    });
+  }
   hoja.addRow([]);
 
   let bloqueActual = null;

@@ -1,11 +1,16 @@
 // Consultas del Informe diario (marcas, personas del pie, archivos guardados).
+import { tareaAbierta } from "./turnos.registros.query.js";
 
-/** Cambia la marca de informe diario de una tarea que está a cargo de quien la cambia ($2) y sigue pendiente. */
+/**
+ * Cambia la marca de informe diario de una tarea pendiente que está a cargo de quien la cambia ($2).
+ * $4 = true si esa persona puede reportar todo lo del turno: entonces también las abiertas que creó otra persona y nadie ha recibido.
+ */
 export const marcarInforme = (m) => `
-  UPDATE ${m.tabla} SET informediario = $1, usuarioinformediario_id = $2
-   WHERE id = $3 AND estado = 1
-     AND ((usuariocrear_id = $2 AND usuariorecibetur_id IS NULL) OR usuariorecibetur_id = $2)
-  RETURNING id`;
+  UPDATE ${m.tabla} r SET informediario = $1, usuarioinformediario_id = $2
+   WHERE r.id = $3 AND r.estado = 1
+     AND ((r.usuariocrear_id = $2 AND r.usuariorecibetur_id IS NULL) OR r.usuariorecibetur_id = $2
+          OR ($4::boolean AND r.usuariorecibetur_id IS NULL AND ${tareaAbierta(m)}))
+  RETURNING r.id`;
 
 /** Nombre y firma de las personas que salen al pie del informe. */
 export const personas = `

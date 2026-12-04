@@ -39,6 +39,25 @@ las pantallas abiertas se actualizan solas; se ve quién está mirando o editand
   Si el proxy acumula, las notificaciones llegan tarde o en bloque; el resto del módulo no se afecta.
 - Con **varias instancias del backend**, los eventos y la presencia viajan por Redis (canal `turnos:eventos`, claves `turnos:presencia:*`): usa el mismo Redis del `.env`. Sin Redis funciona, pero solo entre las personas conectadas a la misma instancia.
 
+### Todo lo del turno y constancia de lo finalizado (nuevo)
+
+Dos permisos nuevos, editables en Configuración → Permisos por rol (de fábrica: Responsable COR y Jefe de turno; no requieren script SQL):
+
+- **`turno.reportar_todo` · «Reportar y transferir todo lo del turno»**: en el Informe diario y en Transferir turno la persona puede incluir, además de lo suyo, las tareas
+  pendientes de la zona que creó otra persona y **nadie tiene a cargo**, siempre que sean **abiertas**. No entran las que ya tiene otra persona ni las restringidas de otra persona
+  (esas se transfieren solo con su propio permiso, por «compartidas conmigo»). Se pide con `todas=1` en `GET /mi-turno` y `GET /informe-diario`, o `todas: true` en `POST /transferir`.
+  Para que una tarea de otra persona salga en el informe hay que marcarla (`POST /informe-diario/marcas`), que con este permiso también aplica a ellas.
+- **`turno.constancia` · «Dejar constancia de lo finalizado en el turno»**: suma las tareas **finalizadas** desde el inicio del turno (`desde`, máximo 24 h atrás) solo para la trazabilidad.
+  En el Excel salen con **fondo verde claro** (más una leyenda); en la transferencia quedan en `entrega_detalle` de cada entrega y en `detalle.constancias` de la auditoría, **sin cambiar el estado ni el responsable**
+  de la tarea. En el historial de la tarea aparece «Quedó como constancia en la entrega del turno». Se pide con `constancia=1` / `constancia: true`.
+
+Pedir cualquiera de los dos sin el permiso responde 403. Prueba: `probar_turno_completo.mjs`; reglas puras: `src/utils/turnosAlcanceTurno.js`.
+
+### Permisos de una tarea ya creada: avisos e historial (nuevo)
+
+Al cambiar quién accede a una tarea (`PUT .../acceso`) el historial muestra cada cambio como «Persona: Solo lectura → Colaborador» (o «Sin acceso → …» / «… → Sin acceso») y a quien le cambian el nivel o le quitan el acceso le llega un aviso, igual que a quien se le comparte.
+Al compartir con un equipo se puede elegir el permiso de **cada integrante** por separado: `candidatos.equipos[].integrantes` trae las personas del equipo que se pueden agregar; la pantalla las agrega como personas (si luego se suma alguien al equipo, no recibe acceso solo).
+
 ### Instalación limpia (empresa nueva, sin datos migrados)
 
 Sin `02_datos.sql`: `01_crear_tablas.sql` → `07_instalacion_limpia.sql` → `06_menu.sql`. Crea los 4 perfiles «Entrega de turnos - ...» con su rol,

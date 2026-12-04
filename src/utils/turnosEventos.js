@@ -30,6 +30,11 @@ export const textoDeCambio = (accion, actorNombre, singular, id) => {
 
 export const textoDeCompartida = (actorNombre, singular, id) => `${actorNombre} te compartió ${String(singular)} ${id}`;
 
+/** «Ana Pérez cambió tus permisos sobre RTU perturbada 12: ahora eres Colaborador». */
+export const textoDePermisosCambiados = (actorNombre, singular, id, ahoraTexto) => `${actorNombre} cambió tus permisos sobre ${String(singular)} ${id}: ahora ${ahoraTexto}`;
+
+export const textoDeAccesoQuitado = (actorNombre, singular, id) => `${actorNombre} te quitó el acceso a ${String(singular)} ${id}`;
+
 export const textoDeTransferencia = (actorNombre, cantidad, numero) =>
   `${actorNombre} te transfirió ${cantidad === 1 ? "1 tarea" : `${cantidad} tareas`} (entrega N.° ${numero})`;
 

@@ -56,7 +56,7 @@ export const MODULOS = Object.freeze({
   transferencias: modulo({
     clave: "transferencias",
     tabla: '"SphaerAI_turnos_transferencias"',
-    titulo: "Transferencias de zona",
+    titulo: "Transferencia por zona",
     singular: "Transferencia",
     informe: { orden: 1, bloque: "TRANSFERENCIAS DE CARGA", agruparPor: { campo: "origenregistro", fuente: "secciones", titulo: "TRANSFERENCIAS" }, columnas: ["circuitoa", "cargatransferidamva", "porcentage", "circuitob", "fecha_inicio", "fecha_final", "estado", "motivo"], cabeceras: { cargatransferidamva: "MW" } },
     estados: { 1: "VIGENTE", 2: "FINALIZADA" },

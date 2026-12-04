@@ -10,6 +10,7 @@ import { MODULOS, moduloPorClave } from "../utils/turnosModulos.js";
 import { permiteAlcance, construirAlcance } from "../utils/turnosPermisos.js";
 import { puedeTransferirAjena } from "../utils/turnosAcceso.js";
 import { puedeVerRegistro } from "../utils/turnosRegistros.js";
+import { alcanceDelTurno } from "../utils/turnosAlcanceTurno.js";
 
 const turnos = TurnosService.getInstance();
 const base = TurnosModel.getInstance();
@@ -50,8 +51,12 @@ export default class TurnosEntregasService {
   };
 
   /**
-   * Confirma la transferencia. body: { zona_id, seccion_id, turno_id, nota, asignaciones: [{ modulo, id, destinatario }] }.
+   * Confirma la transferencia. body: { zona_id, seccion_id, turno_id, nota, asignaciones: [{ modulo, id, destinatario }],
+   *   todas, constancia, desde }.
    * Todo o nada: si una tarea ya no está a tu cargo (otra persona la transfirió, se resolvió, la anularon) no se transfiere nada.
+   * `todas` (permiso «Reportar y transferir todo lo del turno»): también se pueden transferir las tareas abiertas que creó otra persona y nadie tiene a cargo.
+   * `constancia` (permiso «Dejar constancia de lo finalizado»): las tareas finalizadas desde `desde` (inicio del turno) quedan en cada entrega solo
+   * como trazabilidad: no cambian de responsable ni de estado.
    */
   transferir = async (session, usuarioCod, body = {}, ahora = new Date()) => {
     const ctx = await turnos.baseDeUsuario(session, usuarioCod);
@@ -59,6 +64,7 @@ export default class TurnosEntregasService {
     const { usuario } = ctx;
     const yo = Number(usuario.usuario_cod);
     const { zonaId, seccionId, turno } = turnos.validarSeleccion(ctx, body);
+    const alcanceTurno = alcanceDelTurno(usuario, body, ahora);
 
     const lista = this.#asignaciones(body.asignaciones);
     const nota = this.#nota(body.nota);
@@ -76,7 +82,7 @@ export default class TurnosEntregasService {
     const aCargo = new Map();
     const modulosUsados = [...new Set(lista.map((a) => a.modulo))];
     for (const clave of modulosUsados) {
-      const filas = await registros.misTareas(session, MODULOS[clave], zonaId, yo);
+      const filas = await registros.misTareas(session, MODULOS[clave], zonaId, yo, alcanceTurno.todas ? { delTurno: true } : {});
       aCargo.set(clave, new Set(filas.map((f) => f.id)));
     }
     // Una tarea que no está a mi cargo se puede transferir solo si es restringida y me dieron ese permiso (o soy rol 1).
@@ -95,12 +101,21 @@ export default class TurnosEntregasService {
       });
     }
 
+    // Constancia: lo finalizado en el turno que la persona puede ver. Va en el detalle de cada entrega, sin tocar las tareas.
+    const constancias = [];
+    if (alcanceTurno.constancia) {
+      for (const m of Object.values(MODULOS)) {
+        const filas = await registros.resueltasDelTurno(session, m, zonaId, { desde: alcanceTurno.desde, visiblePara: alcanceTurno.visiblePara });
+        for (const f of filas) constancias.push({ modulo: m.clave, id: Number(f.id), prioridad: f.prioridad_tarea ?? 2 });
+      }
+    }
+
     // Como en el original, quien decide sobre el informe lo genera ANTES de entregar: sale con las tareas que aún están a su cargo.
     // Si no se puede generar, la transferencia sigue su curso (el informe no es condición para entregar el turno).
     let informePrevio = null;
     if (usuario.permisos.has("informe.generar")) {
       try {
-        informePrevio = await informe.generar(session, usuarioCod, { zona_id: zonaId, receptores: destinatarios }, ahora);
+        informePrevio = await informe.generar(session, usuarioCod, { zona_id: zonaId, receptores: destinatarios, todas: alcanceTurno.todas, constancia: alcanceTurno.constancia, desde: alcanceTurno.desde }, ahora);
       } catch (err) {
         Logger.error(`[turnos.transferir] no se pudo generar el informe diario: ${err.message}`);
       }
@@ -114,13 +129,19 @@ export default class TurnosEntregasService {
         const numero = await entregas.siguienteNumero(con);
         const entrega = await entregas.insertarEntrega(con, { numero, turno: turno.nombre, zonaId, seccionId, entrega: yo, recibe: dest, nota });
         for (const t of tareas) {
-          const prioridad = await entregas.transferirTarea(con, MODULOS[t.modulo], { entrega: yo, recibe: dest, entregaId: entrega.id, id: t.id, ajena: ajenas.has(`${t.modulo}:${t.id}`) });
+          const prioridad = await entregas.transferirTarea(con, MODULOS[t.modulo], { entrega: yo, recibe: dest, entregaId: entrega.id, id: t.id, ajena: ajenas.has(`${t.modulo}:${t.id}`), delTurno: alcanceTurno.todas });
           if (prioridad === null) throw errorHttp(409, "Una tarea cambió mientras se transfería. Actualiza la lista e inténtalo de nuevo.");
           await entregas.insertarDetalle(con, entrega.id, t.modulo, t.id, prioridad);
         }
+        // Lo finalizado del turno queda como constancia en la entrega (trazabilidad), sin cambiar nada en las tareas.
+        for (const c of constancias) await entregas.insertarDetalle(con, entrega.id, c.modulo, c.id, c.prioridad);
         await base.insertAuditoria(con, {
           usuarioCod: yo, rolId: usuario.rol_id, accion: "transferencia", modulo: null, registroId: null, entregaId: entrega.id,
-          detalle: { numero, destinatario: dest, zona_id: zonaId, seccion_id: seccionId, turno: turno.nombre, hora: ahora.toISOString(), tareas: tareas.map((t) => ({ modulo: t.modulo, id: t.id })), con_nota: nota !== null },
+          detalle: {
+            numero, destinatario: dest, zona_id: zonaId, seccion_id: seccionId, turno: turno.nombre, hora: ahora.toISOString(),
+            tareas: tareas.map((t) => ({ modulo: t.modulo, id: t.id })), con_nota: nota !== null,
+            ...(constancias.length ? { constancias: constancias.map((c) => ({ modulo: c.modulo, id: c.id })) } : {}),
+          },
         });
         creadas.push({ id: Number(entrega.id), numero: entrega.numero, destinatario: { cod: dest, nombre: validos.get(dest).nombre }, total: tareas.length });
         avisos.push({ destinatario: dest, numero: entrega.numero, tareas: tareas.map((t) => ({ modulo: t.modulo, id: t.id })) });
@@ -138,7 +159,7 @@ export default class TurnosEntregasService {
         Logger.error(`[turnos.transferir] no se pudo guardar el informe diario: ${err.message}`);
       }
     }
-    return { total: lista.length, entregas: resultado, informe: informeGuardado };
+    return { total: lista.length, constancias: constancias.length, entregas: resultado, informe: informeGuardado };
   };
 
   // ── internos ──────────────────────────────────────────────────────────────────────────────────────────────────────
