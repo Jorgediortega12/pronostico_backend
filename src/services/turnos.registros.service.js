@@ -411,7 +411,7 @@ export default class TurnosRegistrosService {
     const salida = [];
     const resumen = { total: 0, transferidas: 0, por_revisar: 0, informe_diario: 0, de_otras: 0, constancias: 0 };
     for (const m of Object.values(MODULOS)) {
-      const crudas = await registros.misTareas(session, m, zonaId, yo, turno?.todas ? { delTurno: true } : {});
+      const crudas = await registros.misTareas(session, m, zonaId, yo, turno?.todas ? { delTurno: true, desde: turno.desde } : {});
       const pendientes = (await adaptarFilas(session, m, crudas, usuario)).map((f) => ({ ...f, de_otra_persona: !mia(f) }));
       const finalizadas = turno?.constancia ? await registros.resueltasDelTurno(session, m, zonaId, { desde: turno.desde, visiblePara: turno.visiblePara }) : [];
       const constancias = (await adaptarFilas(session, m, finalizadas, usuario)).map((f) => ({ ...f, de_otra_persona: false, constancia: true }));

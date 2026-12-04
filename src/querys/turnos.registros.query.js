@@ -113,10 +113,13 @@ const condicionMias = (usuarioCod, p) => {
 /** Una tarea sin restricción de acceso (la ve y opera cualquiera con acceso a la zona). */
 export const tareaAbierta = (m) => `NOT EXISTS (SELECT 1 FROM "SphaerAI_turnos_tarea_acceso" ta WHERE ta.modulo = '${m.clave}' AND ta.registro_id = r.id)`;
 
-/** Lo del turno: lo mío (la creé sin que nadie la recibiera, o me la transfirieron) y lo abierto que nadie más tiene a cargo, lo haya creado quien lo haya creado. */
-const condicionDelTurno = (m, usuarioCod, p) => {
+/**
+ * Lo del turno: lo mío (la creé sin que nadie la recibiera, o me la transfirieron) y lo abierto que otra persona creó desde el inicio del turno
+ * y nadie más tiene a cargo.
+ */
+const condicionDelTurno = (m, usuarioCod, desde, p) => {
   const yo = p(usuarioCod);
-  return `(r.usuariorecibetur_id = ${yo} OR (r.usuariorecibetur_id IS NULL AND (r.usuariocrear_id = ${yo} OR ${tareaAbierta(m)})))`;
+  return `(r.usuariorecibetur_id = ${yo} OR (r.usuariorecibetur_id IS NULL AND (r.usuariocrear_id = ${yo} OR (r.fechacrearinicial >= ${p(desde)}::timestamptz AND ${tareaAbierta(m)}))))`;
 };
 
 /**
@@ -142,12 +145,13 @@ const parametros = () => {
 
 /**
  * opciones: { soloInforme: solo las marcadas para el informe diario, ascendente: del más antiguo al más reciente,
- *   delTurno: además de lo mío, lo pendiente de la zona que creó otra persona y nadie tiene a cargo, si es una tarea abierta (una restringida de otra
- *   persona solo se transfiere con su propio permiso, por el camino de «compartidas conmigo»). }.
+ *   delTurno + desde: además de lo mío, lo pendiente de la zona que otra persona CREÓ desde `desde` (el inicio del turno) y nadie tiene a cargo, si es
+ *   una tarea abierta (una restringida de otra persona solo se transfiere con su propio permiso, por «compartidas conmigo»). Lo anterior al turno
+ *   que sigue pendiente no entra: es historia de la zona, no lo hecho en este turno. }.
  */
-export const misTareas = (m, zonaId, usuarioCod, { soloInforme = false, ascendente = false, delTurno = false } = {}) => {
+export const misTareas = (m, zonaId, usuarioCod, { soloInforme = false, ascendente = false, delTurno = false, desde = null } = {}) => {
   const { params, p } = parametros();
-  const quien = delTurno ? condicionDelTurno(m, usuarioCod, p) : condicionMias(usuarioCod, p);
+  const quien = delTurno ? condicionDelTurno(m, usuarioCod, desde, p) : condicionMias(usuarioCod, p);
   const donde = `WHERE r.estado = 1 AND ${condicionZona(zonaId, p)} AND ${quien}${soloInforme ? " AND r.informediario = 1" : ""}`;
   const sentido = ascendente ? "ASC" : "DESC";
   const orden = m.fechaInicio ? `r.${m.fechaInicio} ${sentido} NULLS LAST, r.id ${sentido}` : `r.id ${sentido}`;

@@ -44,9 +44,9 @@ las pantallas abiertas se actualizan solas; se ve quién está mirando o editand
 Dos permisos nuevos, editables en Configuración → Permisos por rol (de fábrica: Responsable COR y Jefe de turno; no requieren script SQL):
 
 - **`turno.reportar_todo` · «Reportar y transferir todo lo del turno»**: en el Informe diario y en Transferir turno la persona puede incluir, además de lo suyo, las tareas
-  pendientes de la zona que creó otra persona y **nadie tiene a cargo**, siempre que sean **abiertas**. No entran las que ya tiene otra persona ni las restringidas de otra persona
+  pendientes de la zona que otra persona **creó desde que inició el turno** (`desde`, máximo 24 h atrás) y **nadie tiene a cargo**, siempre que sean **abiertas**. Lo que ya estaba pendiente antes del turno no entra: es historia de la zona, no lo hecho en este turno. No entran las que ya tiene otra persona ni las restringidas de otra persona
   (esas se transfieren solo con su propio permiso, por «compartidas conmigo»). Se pide con `todas=1` en `GET /mi-turno` y `GET /informe-diario`, o `todas: true` en `POST /transferir`.
-  Para que una tarea de otra persona salga en el informe hay que marcarla (`POST /informe-diario/marcas`), que con este permiso también aplica a ellas.
+  Para que una tarea de otra persona salga en el informe hay que marcarla (`POST /informe-diario/marcas`, con `desde`), que con este permiso también aplica a ellas.
 - **`turno.constancia` · «Dejar constancia de lo finalizado en el turno»**: suma las tareas **finalizadas** desde el inicio del turno (`desde`, máximo 24 h atrás) solo para la trazabilidad.
   En el Excel salen con **fondo verde claro** (más una leyenda); en la transferencia quedan en `entrega_detalle` de cada entrega y en `detalle.constancias` de la auditoría, **sin cambiar el estado ni el responsable**
   de la tarea. En el historial de la tarea aparece «Quedó como constancia en la entrega del turno». Se pide con `constancia=1` / `constancia: true`.

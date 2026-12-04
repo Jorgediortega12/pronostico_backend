@@ -61,6 +61,9 @@ const mia = await crear(r1, "rtu_perturbadas", { subestacion: `SUB-MIA-${TAG}`, 
 const deOtra = await crear(r3, "rtu_perturbadas", { subestacion: `SUB-DEOTRA-${TAG}`, equipo: `RTU-DO-${TAG}`, fechainicio: F, observaciones: "la creó un operador" });
 const enOtras = await crear(r3, "rtu_perturbadas", { subestacion: `SUB-ENOTRAS-${TAG}`, equipo: `RTU-EO-${TAG}`, fechainicio: F, observaciones: "ya la tiene otra persona" });
 await q(`UPDATE "SphaerAI_turnos_rtu_perturbadas" SET usuariorecibetur_id = $1 WHERE id = $2`, [otroR1, enOtras.id]);
+// Una abierta de un operador que ya estaba pendiente ANTES de que empezara el turno: es historia de la zona, no lo hecho en este turno.
+const vieja = await crear(r3, "rtu_perturbadas", { subestacion: `SUB-VIEJA-${TAG}`, equipo: `RTU-VI-${TAG}`, fechainicio: F, observaciones: "pendiente desde antes del turno" });
+await q(`UPDATE "SphaerAI_turnos_rtu_perturbadas" SET fechacrearinicial = now() - interval '10 hours' WHERE id = $1`, [vieja.id]);
 const restringida = await crear(otroR1, "rtu_perturbadas", { subestacion: `SUB-RESTRINGIDA-${TAG}`, equipo: `RTU-RE-${TAG}`, fechainicio: F, observaciones: "restringida" });
 await col.accesoGuardar(S, otroR1, "rtu_perturbadas", restringida.id, { restringida: true, concesiones: [] });
 const fin = await crear(r3, "hechos_relevantes", { subestacion: `SUB-FIN-${TAG}`, elemento: `ELE-FIN-${TAG}`, ciudad_evento_id: 1, fechainicio: F, observaciones: "finalizada en el turno" });
@@ -82,10 +85,11 @@ await caso("sin pedirlo, solo lo mío (como siempre)", async () => {
   assert.equal(r.resumen.constancias, 0);
 });
 await caso("con «todas»: suma lo abierto que creó otra persona (marcado), no lo que ya tiene otra persona ni lo restringido", async () => {
-  const r = await reg.miTurno(S, r1, { zona_id: ZONA, todas: "1" });
+  const r = await reg.miTurno(S, r1, { zona_id: ZONA, todas: "1", desde: INICIO_TURNO });
   const ids = idsDe(r, "rtu_perturbadas");
   assert.ok(ids.includes(mia.id) && ids.includes(deOtra.id));
   assert.ok(!ids.includes(enOtras.id), "ya la tiene otra persona");
+  assert.ok(!ids.includes(vieja.id), "lo que ya estaba pendiente antes del turno no es de este turno");
   assert.ok(!ids.includes(restringida.id), "una restringida de otra persona no entra por esta vía");
   const filas = r.modulos.find((m) => m.clave === "rtu_perturbadas").filas;
   assert.equal(filas.find((f) => f.id === deOtra.id).de_otra_persona, true);
@@ -104,13 +108,14 @@ console.log("\nInforme diario");
 await caso("marcar para el informe lo de otra persona solo con el permiso; lo restringido y lo que ya tiene otra persona, no", async () => {
   await inf.marcar(S, r1, { marcas: [{ modulo: "rtu_perturbadas", id: deOtra.id, incluir: true }] });
   await assert.rejects(() => inf.marcar(S, r1, { marcas: [{ modulo: "rtu_perturbadas", id: enOtras.id, incluir: true }] }), (er) => er.statusCode === 409);
+  await assert.rejects(() => inf.marcar(S, r1, { marcas: [{ modulo: "rtu_perturbadas", id: vieja.id, incluir: true }], desde: INICIO_TURNO }), (er) => er.statusCode === 409);
   await assert.rejects(() => inf.marcar(S, r1, { marcas: [{ modulo: "rtu_perturbadas", id: restringida.id, incluir: true }] }), (er) => er.statusCode === 409);
   await assert.rejects(() => inf.marcar(S, r3, { marcas: [{ modulo: "rtu_perturbadas", id: deOtra.id, incluir: true }] }), (er) => er.statusCode === 403);
 });
 await caso("sin «todas» el Excel no trae lo de otra persona; con «todas» sí", async () => {
   const sin = await hoja((await inf.generar(S, r1, { zona_id: ZONA }, AHORA)).buffer);
   assert.equal(filaCon(sin, `SUB-DEOTRA-${TAG}`), null);
-  const con = await hoja((await inf.generar(S, r1, { zona_id: ZONA, todas: true }, AHORA)).buffer);
+  const con = await hoja((await inf.generar(S, r1, { zona_id: ZONA, todas: true, desde: INICIO_TURNO }, AHORA)).buffer);
   assert.ok(filaCon(con, `SUB-DEOTRA-${TAG}`));
   assert.equal(filaCon(con, `SUB-ENOTRAS-${TAG}`), null);
 });
@@ -122,7 +127,7 @@ await caso("con constancia, lo finalizado sale con fondo verde claro y hay leyen
   assert.equal(filaCon(h, `SUB-DEOTRA-${TAG}`).getCell(1).fill?.fgColor?.argb, undefined);
   assert.equal(filaCon(h, `SUB-FINVIEJA-${TAG}`), null);
   assert.ok(filaCon(h, "fondo verde claro"), "leyenda");
-  const sinConst = await hoja((await inf.generar(S, r1, { zona_id: ZONA, todas: true }, AHORA)).buffer);
+  const sinConst = await hoja((await inf.generar(S, r1, { zona_id: ZONA, todas: true, desde: INICIO_TURNO }, AHORA)).buffer);
   assert.equal(filaCon(sinConst, `SUB-FIN-${TAG}`), null);
   assert.equal(filaCon(sinConst, "fondo verde claro"), null);
 });
@@ -135,6 +140,7 @@ await falla("sin «todas», lo que creó otra persona no se puede transferir (40
 const j2 = await porRol(2, 0);
 const j2b = await porRol(2, 1);
 await falla("ni lo restringido de otra persona, aun con «todas», si quien reporta es jefe de turno (409)", () => ent.transferir(S, j2, { zona_id: ZONA, seccion_id: SEC, turno_id: TARDE, todas: true, asignaciones: [{ modulo: "rtu_perturbadas", id: restringida.id, destinatario: j2b }] }, AHORA), 409);
+await falla("ni lo que ya estaba pendiente antes de que empezara el turno (409)", () => ent.transferir(S, r1, { zona_id: ZONA, seccion_id: SEC, turno_id: TARDE, todas: true, desde: INICIO_TURNO, asignaciones: [{ modulo: "rtu_perturbadas", id: vieja.id, destinatario: otroR1 }] }, AHORA), 409);
 await falla("ni lo que ya tiene a cargo otra persona (409)", () => ent.transferir(S, r1, { zona_id: ZONA, seccion_id: SEC, turno_id: TARDE, todas: true, asignaciones: [{ modulo: "rtu_perturbadas", id: enOtras.id, destinatario: otroR1 }] }, AHORA), 409);
 await caso("con «todas» y constancia: se transfiere lo de otra persona y lo finalizado queda como constancia sin tocarlo", async () => {
   const antes = await uno(`SELECT estado, usuariorecibetur_id, entrega_id FROM "SphaerAI_turnos_hechos_relevantes" WHERE id = $1`, [fin.id]);

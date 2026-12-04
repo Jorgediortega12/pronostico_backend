@@ -54,7 +54,8 @@ export default class TurnosEntregasService {
    * Confirma la transferencia. body: { zona_id, seccion_id, turno_id, nota, asignaciones: [{ modulo, id, destinatario }],
    *   todas, constancia, desde }.
    * Todo o nada: si una tarea ya no está a tu cargo (otra persona la transfirió, se resolvió, la anularon) no se transfiere nada.
-   * `todas` (permiso «Reportar y transferir todo lo del turno»): también se pueden transferir las tareas abiertas que creó otra persona y nadie tiene a cargo.
+   * `todas` (permiso «Reportar y transferir todo lo del turno»): también se pueden transferir las tareas abiertas que otra persona creó desde `desde`
+   * (el inicio del turno) y nadie tiene a cargo.
    * `constancia` (permiso «Dejar constancia de lo finalizado»): las tareas finalizadas desde `desde` (inicio del turno) quedan en cada entrega solo
    * como trazabilidad: no cambian de responsable ni de estado.
    */
@@ -82,7 +83,7 @@ export default class TurnosEntregasService {
     const aCargo = new Map();
     const modulosUsados = [...new Set(lista.map((a) => a.modulo))];
     for (const clave of modulosUsados) {
-      const filas = await registros.misTareas(session, MODULOS[clave], zonaId, yo, alcanceTurno.todas ? { delTurno: true } : {});
+      const filas = await registros.misTareas(session, MODULOS[clave], zonaId, yo, alcanceTurno.todas ? { delTurno: true, desde: alcanceTurno.desde } : {});
       aCargo.set(clave, new Set(filas.map((f) => f.id)));
     }
     // Una tarea que no está a mi cargo se puede transferir solo si es restringida y me dieron ese permiso (o soy rol 1).
@@ -129,7 +130,7 @@ export default class TurnosEntregasService {
         const numero = await entregas.siguienteNumero(con);
         const entrega = await entregas.insertarEntrega(con, { numero, turno: turno.nombre, zonaId, seccionId, entrega: yo, recibe: dest, nota });
         for (const t of tareas) {
-          const prioridad = await entregas.transferirTarea(con, MODULOS[t.modulo], { entrega: yo, recibe: dest, entregaId: entrega.id, id: t.id, ajena: ajenas.has(`${t.modulo}:${t.id}`), delTurno: alcanceTurno.todas });
+          const prioridad = await entregas.transferirTarea(con, MODULOS[t.modulo], { entrega: yo, recibe: dest, entregaId: entrega.id, id: t.id, ajena: ajenas.has(`${t.modulo}:${t.id}`), delTurno: alcanceTurno.todas, desde: alcanceTurno.desde });
           if (prioridad === null) throw errorHttp(409, "Una tarea cambió mientras se transfería. Actualiza la lista e inténtalo de nuevo.");
           await entregas.insertarDetalle(con, entrega.id, t.modulo, t.id, prioridad);
         }

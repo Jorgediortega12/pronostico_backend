@@ -3,13 +3,13 @@ import { tareaAbierta } from "./turnos.registros.query.js";
 
 /**
  * Cambia la marca de informe diario de una tarea pendiente que está a cargo de quien la cambia ($2).
- * $4 = true si esa persona puede reportar todo lo del turno: entonces también las abiertas que creó otra persona y nadie ha recibido.
+ * $4 = true si esa persona puede reportar todo lo del turno: entonces también las abiertas que creó otra persona desde $5 (inicio del turno) y nadie ha recibido.
  */
 export const marcarInforme = (m) => `
   UPDATE ${m.tabla} r SET informediario = $1, usuarioinformediario_id = $2
    WHERE r.id = $3 AND r.estado = 1
      AND ((r.usuariocrear_id = $2 AND r.usuariorecibetur_id IS NULL) OR r.usuariorecibetur_id = $2
-          OR ($4::boolean AND r.usuariorecibetur_id IS NULL AND ${tareaAbierta(m)}))
+          OR ($4::boolean AND r.usuariorecibetur_id IS NULL AND r.fechacrearinicial >= $5::timestamptz AND ${tareaAbierta(m)}))
   RETURNING r.id`;
 
 /** Nombre y firma de las personas que salen al pie del informe. */

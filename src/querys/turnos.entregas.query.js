@@ -36,7 +36,7 @@ export const insertDetalle = `
  * Pasa la tarea a otra persona: queda "por revisar" para quien la recibe (revisado NULL). Solo si sigue pendiente y a cargo de quien
  * entrega (la creó y nadie la ha recibido, o se la transfirieron a esa persona): así dos entregas a la vez no se pisan.
  * $5 = true cuando quien entrega no la tiene a cargo pero tiene permiso de transferirla (tarea restringida compartida): el servicio ya lo verificó.
- * $6 = true cuando quien entrega puede transferir todo lo del turno: también la abierta que creó otra persona, mientras nadie más la tenga a cargo.
+ * $6 = true cuando quien entrega puede transferir todo lo del turno: también la abierta que creó otra persona desde $7 (inicio del turno), mientras nadie más la tenga a cargo.
  */
 export const transferirTarea = (m) => `
   UPDATE ${m.tabla}
@@ -44,6 +44,6 @@ export const transferirTarea = (m) => `
          entrega_id = $3, revisado = NULL, usuariorevisado_id = NULL
    WHERE id = $4 AND estado = 1
      AND (((usuariocrear_id = $1 AND usuariorecibetur_id IS NULL) OR usuariorecibetur_id = $1) OR $5::boolean
-          OR ($6::boolean AND usuariorecibetur_id IS NULL AND NOT EXISTS (SELECT 1 FROM "SphaerAI_turnos_tarea_acceso" ta WHERE ta.modulo = '${m.clave}' AND ta.registro_id = ${m.tabla}.id)))
+          OR ($6::boolean AND usuariorecibetur_id IS NULL AND fechacrearinicial >= $7::timestamptz AND NOT EXISTS (SELECT 1 FROM "SphaerAI_turnos_tarea_acceso" ta WHERE ta.modulo = '${m.clave}' AND ta.registro_id = ${m.tabla}.id)))
   RETURNING prioridad_tarea
 `;

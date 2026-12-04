@@ -6,7 +6,7 @@ import { conOpciones, capitalizar } from "./turnos.registros.service.js";
 import { MODULOS, moduloPorClave } from "../utils/turnosModulos.js";
 import { permiteAlcance } from "../utils/turnosPermisos.js";
 import { fechaLocalColombia } from "../utils/turnosRegistros.js";
-import { alcanceDelTurno } from "../utils/turnosAlcanceTurno.js";
+import { alcanceDelTurno, desdeDelTurno } from "../utils/turnosAlcanceTurno.js";
 import { construirInformeExcel, fechaParaExcel } from "../utils/turnosInformeExcel.js";
 import { claveEmpresa, rutaInforme, guardarArchivo, leerArchivo } from "../utils/turnosArchivos.js";
 
@@ -109,15 +109,16 @@ export default class TurnosInformeService {
   };
 
   /**
-   * Marca o desmarca tareas para el informe diario. body: { marcas: [{ modulo, id, incluir }] }.
-   * Solo sobre tareas a tu cargo; si alguna ya no lo está se avisa y no se cambia ninguna.
+   * Marca o desmarca tareas para el informe diario. body: { marcas: [{ modulo, id, incluir }], desde? }.
+   * Solo sobre tareas a tu cargo (y, con «Reportar y transferir todo lo del turno», las abiertas que otra persona creó desde `desde`, el inicio del turno);
+   * si alguna ya no lo está se avisa y no se cambia ninguna.
    */
   marcar = async (session, usuarioCod, body = {}) => {
     const ctx = await turnos.baseDeUsuario(session, usuarioCod);
     this.#exigir(ctx, "informe.generar");
     const yo = Number(ctx.usuario.usuario_cod);
     const permisos = ctx.usuario.permisos;
-    const opcionesMarca = { ajenas: permisos.has("turno.reportar_todo") };
+    const opcionesMarca = { ajenas: permisos.has("turno.reportar_todo"), desde: desdeDelTurno(body.desde) };
     const lista = body.marcas;
     if (!Array.isArray(lista) || lista.length === 0) throw errorHttp(400, "No hay cambios para guardar.");
     if (lista.length > MAX_MARCAS) throw errorHttp(400, `Puedes cambiar hasta ${MAX_MARCAS} tareas a la vez.`);
@@ -185,7 +186,7 @@ export default class TurnosInformeService {
     const salida = [];
     for (const def of definiciones) {
       const m = await conOpciones(session, def);
-      const pendientes = await registros.misTareas(session, m, zonaId, yo, { soloInforme: true, ascendente: true, delTurno: turno.todas === true });
+      const pendientes = await registros.misTareas(session, m, zonaId, yo, { soloInforme: true, ascendente: true, delTurno: turno.todas === true, desde: turno.desde });
       const resueltas = turno.constancia ? await registros.resueltasDelTurno(session, m, zonaId, { desde: turno.desde, visiblePara: turno.visiblePara ?? null }) : [];
       constancias += resueltas.length;
       const filas = [...pendientes, ...resueltas.map((f) => ({ ...f, __constancia: true }))];
