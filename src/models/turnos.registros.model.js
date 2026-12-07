@@ -70,11 +70,13 @@ export default class TurnosRegistrosModel {
     return (await createConectionPG(session).query(sql, params)).rows;
   };
 
-  /** { clave: cantidad } de pendientes de la zona (visiblePara: solo las tareas que esa persona puede ver; null = todas). */
-  pendientesPorModulo = async (session, modulos, zonaId, visiblePara = null) => {
-    const { sql, params } = q.pendientesPorModulo(modulos, zonaId, visiblePara);
+  /** { pendientes: { clave: cantidad }, totales: { clave: cantidad } } de la zona (visiblePara: solo las tareas que esa persona puede ver; null = todas). */
+  turnoIniciado = async (session, usuarioCod) => (await createConectionPG(session).query(q.turnoIniciado, [usuarioCod])).rows[0]?.turno ?? null;
+
+  pendientesPorModulo = async (session, modulos, zonaId, visiblePara = null, soloTurno = null) => {
+    const { sql, params } = q.pendientesPorModulo(modulos, zonaId, visiblePara, soloTurno);
     const { rows } = await createConectionPG(session).query(sql, params);
-    return Object.fromEntries(rows.map((r) => [r.modulo, r.n]));
+    return { pendientes: Object.fromEntries(rows.map((r) => [r.modulo, r.n])), totales: Object.fromEntries(rows.map((r) => [r.modulo, r.total])) };
   };
 
   revisarUna = async (destino, modulo, id, usuarioCod) => (await conexion(destino).query(q.revisarUna(modulo), [usuarioCod, id])).rowCount === 1;

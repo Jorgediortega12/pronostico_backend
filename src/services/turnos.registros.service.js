@@ -226,6 +226,8 @@ export default class TurnosRegistrosService {
     const pagina = entre(Number(consulta.pagina), 1, 100000, 1);
 
     const { filas, total } = await registros.listar(session, m, {
+      soloTurno: await this.#soloTurno(session, usuario),
+      turno: consulta.turno ? String(consulta.turno).slice(0, 100) : null,
       zonaId,
       seccionId,
       areas,
@@ -431,7 +433,14 @@ export default class TurnosRegistrosService {
     const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.ver");
     const zonaId = this.#zonaConsultada(alcance, consulta);
     const visiblePara = usuario.permisos.has("tareas.acceso_total") ? null : Number(usuario.usuario_cod);
-    return { zona_id: Array.isArray(zonaId) ? zonaId[0].zonaId : zonaId, pendientes: await registros.pendientesPorModulo(session, Object.values(MODULOS), zonaId, visiblePara) };
+    return { zona_id: Array.isArray(zonaId) ? zonaId[0].zonaId : zonaId, ...(await registros.pendientesPorModulo(session, Object.values(MODULOS), zonaId, visiblePara, await this.#soloTurno(session, usuario))) };
+  };
+
+  /** null = ve todos los turnos; si no, el recorte que se aplica a listados y contadores. */
+  #soloTurno = async (session, usuario) => {
+    if (usuario.permisos.has("registros.otros_turnos")) return null;
+    const yo = Number(usuario.usuario_cod);
+    return { turno: await registros.turnoIniciado(session, yo), yo };
   };
 
   /** "Marcar tareas como revisadas": todas mis pendientes sin revisar pasan a revisadas. body: { zona_id }. */

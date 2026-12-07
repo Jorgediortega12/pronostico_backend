@@ -181,6 +181,22 @@ export const transferir = async (req, res) => {
   }
 };
 
+export const entregasListar = async (req, res) => {
+  try {
+    return SuccessResponse(res, { entregas: await entregas.listar(req.user.session, usuario(req), req.query) }, "Entregas");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.entregas");
+  }
+};
+
+export const entregaDetalle = async (req, res) => {
+  try {
+    return SuccessResponse(res, await entregas.detalle(req.user.session, usuario(req), req.params.id), "Entrega");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.entrega");
+  }
+};
+
 // ── Informe diario (Excel) ─────────────────────────────────────────────────────────────────────────────────────────────
 const informe = TurnosInformeService.getInstance();
 const TIPO_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";

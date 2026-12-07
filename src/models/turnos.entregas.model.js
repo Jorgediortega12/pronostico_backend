@@ -13,6 +13,16 @@ export default class TurnosEntregasModel {
 
   destinatarios = async (session, rolId, usuarioCod) => (await createConectionPG(session).query(q.destinatarios, [rolId, usuarioCod])).rows;
 
+  listar = async (session, tipo, usuarioCod) =>
+    (await createConectionPG(session).query(q.listarEntregas(tipo === "enviadas" ? "usuario_entrega" : "usuario_recibe"), [usuarioCod])).rows;
+
+  listarDeZonas = async (session, zonaIds) => (await createConectionPG(session).query(q.listarEntregasDeZonas, [zonaIds])).rows;
+
+  obtener = async (session, id, usuarioCod, { todas = false, zonaIds = [] } = {}) =>
+    (await createConectionPG(session).query(q.obtenerEntrega, [id, usuarioCod, todas, zonaIds])).rows[0] ?? null;
+
+  detalle = async (session, entregaId) => (await createConectionPG(session).query(q.detalleDeEntrega, [entregaId])).rows;
+
   asignacionesDe = async (session, cods) => (await createConectionPG(session).query(q.asignacionesDe, [cods])).rows;
 
   /** Reserva el siguiente número de entrega (dentro de la transacción; se libera al terminarla). */

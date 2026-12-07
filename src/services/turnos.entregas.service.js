@@ -1,4 +1,5 @@
 import TurnosService from "./turnos.service.js";
+import TurnosRegistrosService from "./turnos.registros.service.js";
 import TurnosModel from "../models/turnos.model.js";
 import TurnosRegistrosModel from "../models/turnos.registros.model.js";
 import TurnosEntregasModel from "../models/turnos.entregas.model.js";
@@ -15,6 +16,7 @@ import { alcanceDelTurno } from "../utils/turnosAlcanceTurno.js";
 const turnos = TurnosService.getInstance();
 const base = TurnosModel.getInstance();
 const registros = TurnosRegistrosModel.getInstance();
+const tareasService = TurnosRegistrosService.getInstance();
 const entregas = TurnosEntregasModel.getInstance();
 const colaboracion = TurnosColaboracionModel.getInstance();
 const notificaciones = TurnosNotificaciones.getInstance();
@@ -24,6 +26,14 @@ const errorHttp = (statusCode, message, extra = {}) => Object.assign(new Error(m
 const idONull = (v) => (v == null || v === "" || Number(v) === 0 ? null : Number(v));
 const MAX_TAREAS = 300;
 const MAX_NOTA = 2000;
+
+const comoEntrega = ({ lista_constancias, total_detalle, constancias, entrega_cod, entrega_nombre, recibe_cod, recibe_nombre, ...e }) => ({
+  ...e,
+  entrega: { cod: entrega_cod, nombre: entrega_nombre },
+  recibe: { cod: recibe_cod, nombre: recibe_nombre },
+  total: total_detalle - (constancias ?? 0),
+  constancias: constancias ?? 0,
+});
 
 const nombreDe = (u) => [u.pnombre, u.snombre, u.papellido, u.sapellido].filter(Boolean).join(" ").trim() || u.usuario;
 
@@ -163,7 +173,51 @@ export default class TurnosEntregasService {
     return { total: lista.length, constancias: constancias.length, entregas: resultado, informe: informeGuardado };
   };
 
+  /**
+   * consulta: { tipo: "recibidas" (por defecto) | "enviadas" | "todas" }. «todas» exige el permiso entregas.ver_todas y se limita a las
+   * zonas donde la persona puede operar.
+   */
+  listar = async (session, usuarioCod, consulta = {}) => {
+    const { usuario, alcance } = await this.#puedeVer(session, usuarioCod);
+    if (consulta.tipo === "todas") {
+      if (!usuario.permisos.has("entregas.ver_todas")) throw errorHttp(403, "No tienes permiso para ver las entregas de otras personas.");
+      return (await entregas.listarDeZonas(session, alcance.zonas.map((z) => z.id))).map(comoEntrega);
+    }
+    const tipo = consulta.tipo === "enviadas" ? "enviadas" : "recibidas";
+    return (await entregas.listar(session, tipo, Number(usuario.usuario_cod))).map(comoEntrega);
+  };
+
+  /**
+   * Una entrega con sus tareas como están HOY. Cada tarea pasa por las mismas reglas de acceso que al abrirla: si la persona ya no
+   * puede verla (restringida, anulada, fuera de su zona) se lista sin datos.
+   */
+  detalle = async (session, usuarioCod, id) => {
+    const { usuario, alcance } = await this.#puedeVer(session, usuarioCod);
+    const entregaId = Number(id);
+    const fila = Number.isInteger(entregaId) && entregaId > 0 ? await entregas.obtener(session, entregaId, Number(usuario.usuario_cod), { todas: usuario.permisos.has("entregas.ver_todas"), zonaIds: alcance.zonas.map((z) => z.id) }) : null;
+    if (!fila) throw errorHttp(404, "La entrega no existe o no es tuya.");
+
+    const constancia = new Set((fila.lista_constancias ?? []).map((c) => `${c.modulo}:${c.id}`));
+    const tareas = [];
+    for (const d of await entregas.detalle(session, entregaId)) {
+      let registro = null;
+      try {
+        registro = await tareasService.obtener(session, usuarioCod, d.modulo, d.registro_id);
+      } catch (err) {
+        if (!err.statusCode) throw err;
+      }
+      tareas.push({ modulo: d.modulo, id: Number(d.registro_id), prioridad: d.prioridad_tarea, constancia: constancia.has(`${d.modulo}:${d.registro_id}`), registro });
+    }
+    return { entrega: comoEntrega(fila), tareas };
+  };
+
   // ── internos ──────────────────────────────────────────────────────────────────────────────────────────────────────
+  #puedeVer = async (session, usuarioCod) => {
+    const ctx = await turnos.baseDeUsuario(session, usuarioCod);
+    if (!ctx.usuario.permisos.has("entregas.ver")) throw errorHttp(403, "No tienes permiso para ver las entregas.");
+    return ctx;
+  };
+
   #exigir = ({ usuario }) => {
     if (!usuario.permisos.has("turno.transferir")) throw errorHttp(403, "No tienes permiso para transferir el turno.");
   };

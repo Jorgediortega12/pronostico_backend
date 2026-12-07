@@ -47,3 +47,33 @@ export const transferirTarea = (m) => `
           OR ($6::boolean AND usuariorecibetur_id IS NULL AND fechacrearinicial >= $7::timestamptz AND NOT EXISTS (SELECT 1 FROM "SphaerAI_turnos_tarea_acceso" ta WHERE ta.modulo = '${m.clave}' AND ta.registro_id = ${m.tabla}.id)))
   RETURNING prioridad_tarea
 `;
+
+// ── Consulta de entregas enviadas y recibidas ─────────────────────────────────────────────────────────────────────────
+const persona = (a) => `COALESCE(NULLIF(concat_ws(' ', NULLIF(${a}.pnombre, ''), NULLIF(${a}.snombre, ''), NULLIF(${a}.papellido, ''), NULLIF(${a}.sapellido, '')), ''), ${a}.usuario)`;
+
+const SELECT_ENTREGA = `
+  SELECT e.id::int AS id, e.numero, e.fecha, e.turno, e.nota, e.usuario_entrega::int AS entrega_cod, e.usuario_recibe::int AS recibe_cod,
+         ${persona("ue")} AS entrega_nombre, ${persona("ur")} AS recibe_nombre, z.nombre AS zona, s.nombre AS seccion,
+         (SELECT count(*)::int FROM "SphaerAI_turnos_entrega_detalle" d WHERE d.entrega_id = e.id) AS total_detalle,
+         (SELECT COALESCE(jsonb_array_length(a.detalle::jsonb -> 'constancias'), 0) FROM "SphaerAI_turnos_auditoria" a
+           WHERE a.entrega_id = e.id AND a.accion = 'transferencia' LIMIT 1) AS constancias,
+         (SELECT a.detalle::jsonb -> 'constancias' FROM "SphaerAI_turnos_auditoria" a
+           WHERE a.entrega_id = e.id AND a.accion = 'transferencia' LIMIT 1) AS lista_constancias
+    FROM "SphaerAI_turnos_entrega" e
+    JOIN usu_usuario ue ON ue.cod = e.usuario_entrega
+    JOIN usu_usuario ur ON ur.cod = e.usuario_recibe
+    LEFT JOIN "SphaerAI_turnos_zona" z ON z.id = e.zona_id
+    LEFT JOIN "SphaerAI_turnos_seccion" s ON s.id = e.seccion_id`;
+
+/** columna: solo "usuario_entrega" o "usuario_recibe" (las elige el modelo, nunca la petición). */
+export const listarEntregas = (columna) => `${SELECT_ENTREGA} WHERE e.${columna} = $1 ORDER BY e.numero DESC LIMIT 200`;
+
+/** Las de cualquier persona en las zonas indicadas (y las sin zona). */
+export const listarEntregasDeZonas = `${SELECT_ENTREGA} WHERE (e.zona_id IS NULL OR e.zona_id = ANY($1::int[])) ORDER BY e.numero DESC LIMIT 200`;
+
+/** Una entrega para quien la envió o recibió; con $3 (puede ver todas), también las de las zonas $4 o sin zona. */
+export const obtenerEntrega = `${SELECT_ENTREGA} WHERE e.id = $1 AND (e.usuario_entrega = $2 OR e.usuario_recibe = $2
+  OR ($3::boolean AND (e.zona_id IS NULL OR e.zona_id = ANY($4::int[]))))`;
+
+export const detalleDeEntrega = `
+  SELECT modulo, registro_id, prioridad_tarea FROM "SphaerAI_turnos_entrega_detalle" WHERE entrega_id = $1 ORDER BY modulo, registro_id`;

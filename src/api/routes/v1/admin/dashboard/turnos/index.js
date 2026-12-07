@@ -56,6 +56,10 @@ export default function () {
   router.get("/transferir/destinatarios", controllers.destinatarios);
   router.post("/transferir", controllers.transferir);
 
+  // Entregas enviadas y recibidas (solo las propias).
+  router.get("/entregas", controllers.entregasListar);
+  router.get("/entregas/:id", controllers.entregaDetalle);
+
   // Informe diario (Excel): descarga cuando se quiera, marcas de qué tareas entran y los informes guardados al transferir el turno.
   router.get("/informe-diario", controllers.descargarInforme);
   router.post("/informe-diario/marcas", controllers.marcarInforme);

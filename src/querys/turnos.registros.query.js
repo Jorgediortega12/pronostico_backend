@@ -45,6 +45,22 @@ export const condicionVisible = (m, yo) => `(
     NOT EXISTS (SELECT 1 FROM "SphaerAI_turnos_tarea_acceso" ta WHERE ta.modulo = '${m.clave}' AND ta.registro_id = r.id)
     OR r.usuariocrear_id = ${yo} OR r.usuariorecibetur_id = ${yo} OR ${concedidoAMi(m, yo)})`;
 
+/**
+ * Para quien no puede ver otros turnos: lo creado en su turno vigente (por nombre; null = no tiene turno iniciado), lo que creó o tiene
+ * a cargo y lo que le compartieron. soloTurno: { turno, yo }.
+ */
+export const condicionTurno = (m, { turno, yo }, p) => {
+  const delTurno = turno ? `r.turnocrear = ${p(turno)} OR ` : "";
+  const quien = p(yo);
+  return `(${delTurno}r.usuariocrear_id = ${quien} OR r.usuariorecibetur_id = ${quien} OR ${concedidoAMi(m, quien)})`;
+};
+
+/** El turno que la persona inició y sigue vigente. */
+export const turnoIniciado = `
+  SELECT detalle ->> 'turno' AS turno FROM "SphaerAI_turnos_auditoria"
+   WHERE usuario_cod = $1 AND accion = 'inicio_turno' AND (detalle ->> 'vence_en')::timestamptz > now()
+   ORDER BY id DESC LIMIT 1`;
+
 const escaparLike = (t) => t.replace(/[\\%_]/g, (x) => `\\${x}`);
 
 /**
@@ -66,6 +82,8 @@ export const listar = (m, f) => {
     if (f.seccionId != null) donde.push(`(r.seccion_id = ${p(f.seccionId)} OR r.seccion_id IS NULL)`);
   }
   if (f.visiblePara != null) donde.push(condicionVisible(m, p(f.visiblePara)));
+  if (f.soloTurno) donde.push(condicionTurno(m, f.soloTurno, p));
+  if (f.turno) donde.push(`r.turnocrear = ${p(f.turno)}`);
 
   if (f.estado === "1") donde.push("r.estado = 1");
   else if (f.estado === "2") donde.push("(r.estado = 2 AND r.fechacrearfin >= now() - interval '24 hours')");
@@ -158,12 +176,15 @@ export const misTareas = (m, zonaId, usuarioCod, { soloInforme = false, ascenden
   return { sql: `${seleccion(m)} ${desdeYJoins(m)} ${donde} ORDER BY ${orden} LIMIT 500`, params };
 };
 
-/** Pendientes de la zona por módulo (los números de los menús). Una sola consulta para todos los módulos. */
-export const pendientesPorModulo = (modulos, zonaId, visiblePara = null) => {
+/**
+ * Pendientes (n) y total de la zona por módulo (los números de los menús). El total es lo mismo que muestra el listado con estado «Todos»:
+ * pendientes más lo resuelto en las últimas 24 h. Una sola consulta para todos los módulos.
+ */
+export const pendientesPorModulo = (modulos, zonaId, visiblePara = null, soloTurno = null) => {
   const { params, p } = parametros();
   const zona = condicionZona(zonaId, p);
   const yo = visiblePara == null ? null : p(visiblePara);
-  const partes = modulos.map((m) => `SELECT '${m.clave}' AS modulo, count(*)::int AS n FROM ${m.tabla} r WHERE r.estado = 1 AND ${zona}${yo === null ? "" : ` AND ${condicionVisible(m, yo)}`}`);
+  const partes = modulos.map((m) => `SELECT '${m.clave}' AS modulo, count(*) FILTER (WHERE r.estado = 1)::int AS n, count(*)::int AS total FROM ${m.tabla} r WHERE (r.estado = 1 OR (r.estado = 2 AND r.fechacrearfin >= now() - interval '24 hours')) AND ${zona}${yo === null ? "" : ` AND ${condicionVisible(m, yo)}`}${soloTurno ? ` AND ${condicionTurno(m, soloTurno, p)}` : ""}`);
   return { sql: partes.join(" UNION ALL "), params };
 };
 
