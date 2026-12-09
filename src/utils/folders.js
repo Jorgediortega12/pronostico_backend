@@ -217,3 +217,45 @@ export async function getOrCreateDiarioMonthFolder(
     folderPathPhysical,
   };
 }
+
+/**
+ * Jerarquía de la Mesa de ajustes (raíz propia, como Pronóstico diario):
+ * "Mesa de ajustes" -> {UCP} -> {YEAR} -> {MONTH}. `fecha` = YYYY-MM-DD (p. ej. la semana de la corrida).
+ * Ruta física: REPORT_DIR/mesa_ajustes/{ucp sin espacios}/{año}/{Mes}.
+ * Retorna { codcarpeta, folderPathLogical, folderPathPhysical }
+ */
+export async function getOrCreateAjustesMonthFolder(client, ucpName, fecha) {
+  const m = /^(\d{4})-(\d{2})/.exec(String(fecha ?? ""));
+  const year = m ? m[1] : String(moment().year());
+  const monthName = monthNameSpanish(m ? Number(m[2]) : moment().month() + 1);
+  const reportDirPhysicalRoot =
+    process.env.REPORT_DIR || path.join(process.cwd(), "reportes");
+
+  const root = await findOrCreateFolder(client, "Mesa de ajustes", 0, 1);
+  const ucpFolder = await findOrCreateFolder(client, ucpName, root.codigo, 2);
+  const yearFolder = await findOrCreateFolder(client, year, ucpFolder.codigo, 3);
+  const monthFolder = await findOrCreateFolder(client, monthName, yearFolder.codigo, 4);
+
+  const folderPathPhysical = path.join(
+    reportDirPhysicalRoot,
+    "mesa_ajustes",
+    String(ucpName).replace(/\s+/g, ""),
+    String(yearFolder.nombre),
+    String(monthFolder.nombre),
+  );
+  // Defensa: el destino debe quedar dentro de REPORT_DIR/mesa_ajustes.
+  const raizMesaAjustes = path.join(reportDirPhysicalRoot, "mesa_ajustes");
+  const relativo = path.relative(raizMesaAjustes, folderPathPhysical);
+  if (!relativo || relativo.split(path.sep).includes("..") || path.isAbsolute(relativo)) {
+    throw new Error("Ruta de Mesa de ajustes fuera de la raíz permitida");
+  }
+  ensureDirSync(folderPathPhysical);
+
+  // Igual que Diario: la ruta lógica se deriva de la física para que descargar/ver la encuentren.
+  const folderPathLogical = `~/${path
+    .relative(process.cwd(), folderPathPhysical)
+    .split(path.sep)
+    .join("/")}`;
+
+  return { codcarpeta: monthFolder.codigo, folderPathLogical, folderPathPhysical };
+}

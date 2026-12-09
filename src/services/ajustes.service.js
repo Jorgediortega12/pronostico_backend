@@ -79,12 +79,48 @@ const curvaCompleta = (curva) => curva.every((v) => v !== null && v >= 0);
 const curvaDeFila = (fila) =>
   Array.from({ length: N_PERIODOS }, (_, i) => numeroOnull(fila[`p${i + 1}`]));
 
+const soloSeguro = (v, porDefecto) =>
+  String(v ?? "").replace(/[^A-Za-z0-9._-]+/g, "").replace(/\.{2,}/g, ".").replace(/^\.+|\.+$/g, "") || porDefecto;
+
+const nombreArchivoExcel = (meta) =>
+  `MA_${soloSeguro(meta?.ucp, "UCP") || "UCP"}_${soloSeguro(meta?.semana_inicio, "semana")}_v${soloSeguro(meta?.version, "0")}.xlsx`;
+
+/**
+ * Genera el Excel de la corrida aprobada y lo registra en Descargas (carpeta "Mesa de ajustes" + fila en `archivos`).
+ * Dependencias pesadas (BD, disco) por import dinámico: no se cargan salvo que se use este default.
+ * @returns {Promise<{archivo:string, ruta:string}>}
+ */
+export async function guardarEnDescargas(user, corrida, { conectar = createConectionPG } = {}) {
+  const [{ default: path }, { getOrCreateAjustesMonthFolder }, { insertFileRecord }, { construirLibro }] = await Promise.all([
+    import("path"),
+    import("../utils/folders.js"),
+    import("../utils/reportGenerator.js"),
+    import("../utils/ajustesInformeExcel.js"),
+  ]);
+  const meta = corrida?.meta ?? {};
+  const ucpSeguro = soloSeguro(meta.ucp, "UCP") || "UCP";
+  const archivo = nombreArchivoExcel(meta);
+  const libro = construirLibro(corrida);
+  const client = conectar(user?.session);
+  await client.connect();
+  try {
+    const carpeta = await getOrCreateAjustesMonthFolder(client, ucpSeguro, meta.semana_inicio);
+    await libro.xlsx.writeFile(path.join(carpeta.folderPathPhysical, archivo));
+    const ruta = `${carpeta.folderPathLogical}/${archivo}`;
+    await insertFileRecord(client, { nombreArchivo: archivo, rutaArchivo: ruta, codcarpeta: carpeta.codcarpeta });
+    return { archivo, ruta };
+  } finally {
+    await client.end();
+  }
+}
+
 export function crearServicioAjustes(deps = {}) {
   const env = deps.env ?? process.env;
   const hoy = deps.hoy ?? hoyBogota;
   const fetchImpl = deps.fetch ?? ((...args) => globalThis.fetch(...args));
   const model = deps.model ?? AjustesModel.getInstance();
   const conectar = deps.conectar ?? createConectionPG;
+  const guardar = deps.guardarEnDescargas ?? ((u, c) => guardarEnDescargas(u, c, { conectar }));
 
   // Aviso de "sin token" una sola vez por servicio (no global del módulo).
   let avisoSinToken = false;
@@ -223,7 +259,28 @@ export function crearServicioAjustes(deps = {}) {
 
   async function aprobar({ id }, body, user) {
     const usuario = await usuarioDeSesion(user);
-    return llamarEpm("aprobar", { ruta: { id }, body: { ...sinUsuario(body), usuario } });
+    const resultado = await llamarEpm("aprobar", { ruta: { id }, body: { ...sinUsuario(body), usuario } });
+    // Excel en Descargas: un fallo aquí NO deshace la aprobación (ya confirmada por EPM); se informa en `data.descarga`.
+    const corrida = resultado.data;
+    if (!corrida || typeof corrida !== "object" || Array.isArray(corrida)) return resultado;
+    const meta = corrida.meta;
+    if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
+      return { ...resultado, data: { ...corrida, descarga: { ok: false, error: "Corrida sin datos para guardar" } } };
+    }
+    let descarga;
+    try {
+      const { archivo, ruta } = await guardar(user, corrida);
+      descarga = { ok: true, archivo, ruta };
+      Logger.info(`[ajustes] Excel guardado en Descargas (corrida ${id}): ${archivo}`);
+    } catch (error) {
+      Logger.error(
+        colors.red(
+          `[ajustes] no se pudo guardar el Excel en Descargas (corrida ${id}, ucp ${soloSeguro(meta.ucp, "UCP") || "UCP"}, archivo ${nombreArchivoExcel(meta)}): ${error?.message ?? error}`,
+        ),
+      );
+      descarga = { ok: false, error: "No se pudo guardar el Excel en Descargas" };
+    }
+    return { ...resultado, data: { ...corrida, descarga } };
   }
 
   const analogos = (body) => llamarEpm("analogos", { body: { ...body, ucp: verificarUcp(body.ucp) } });
