@@ -50,7 +50,8 @@ export default function () {
   // Informe de tareas (Mi turno): mis pendientes por módulo, los pendientes de la zona (números del menú) y la revisión de tareas recibidas.
   router.get("/mi-turno", controllers.miTurno);
   router.get("/pendientes", controllers.pendientes);
-  router.post("/revisadas", controllers.marcarRevisadas);
+  router.post("/revisadas", controllers.marcarRevisadas); // { zona_id } o { todas: true }
+  router.get("/por-revisar", controllers.porRevisar); // recibidas sin revisar (de cualquier zona): bloquean el cierre de sesión
 
   // Transferir turno: quién puede recibir en la zona y confirmación de la entrega (puede repartirse entre varias personas).
   router.get("/transferir/destinatarios", controllers.destinatarios);

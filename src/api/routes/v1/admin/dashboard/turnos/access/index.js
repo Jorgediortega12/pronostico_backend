@@ -146,6 +146,14 @@ export const pendientes = async (req, res) => {
   }
 };
 
+export const porRevisar = async (req, res) => {
+  try {
+    return SuccessResponse(res, await registros.porRevisarAlSalir(req.user.session, usuario(req)), "Tareas por revisar");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.porRevisar");
+  }
+};
+
 export const marcarRevisadas = async (req, res) => {
   try {
     return SuccessResponse(res, await registros.marcarRevisadas(req.user.session, usuario(req), req.body), "Tareas marcadas como revisadas");

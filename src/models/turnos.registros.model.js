@@ -87,6 +87,16 @@ export default class TurnosRegistrosModel {
     return (await conexion(destino).query(sql, params)).rowCount;
   };
 
+  /** { clave de módulo: cantidad } de las tareas recibidas que aún no reviso (todas las zonas). */
+  porRevisarRecibidas = async (session, modulos, usuarioCod) => {
+    const { sql, params } = q.porRevisarRecibidas(modulos, usuarioCod);
+    const { rows } = await createConectionPG(session).query(sql, params);
+    return Object.fromEntries(rows.map((r) => [r.modulo, r.n]));
+  };
+
+  /** Cantidad de tareas recibidas que pasaron a revisadas (todas las zonas). */
+  revisarRecibidas = async (destino, modulo, usuarioCod) => (await conexion(destino).query(q.revisarRecibidas(modulo), [usuarioCod])).rowCount;
+
   secciones = async (session) => (await createConectionPG(session).query(q.secciones())).rows;
 
   parametrosDeTipo = async (session, tipo) => (await createConectionPG(session).query(q.parametrosDeTipo(), [tipo])).rows;

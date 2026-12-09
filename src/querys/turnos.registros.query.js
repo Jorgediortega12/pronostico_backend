@@ -204,6 +204,23 @@ export const revisarMias = (m, zonaId, usuarioCod) => {
   return { sql, params };
 };
 
+/**
+ * Tareas que me transfirieron y todavía no he revisado, de cualquier zona (como los Count* del original, que no filtraban por zona):
+ * mientras existan no se puede cerrar sesión. Una fila por módulo con su cantidad.
+ */
+export const porRevisarRecibidas = (modulos, usuarioCod) => {
+  const partes = modulos.map(
+    (m) => `SELECT '${m.clave}' AS modulo, count(*)::int AS n FROM ${m.tabla} r
+      WHERE r.estado = 1 AND r.revisado IS NULL AND r.usuariorevisado_id IS NULL AND r.usuariorecibetur_id = $1`,
+  );
+  return { sql: partes.join(" UNION ALL "), params: [usuarioCod] };
+};
+
+/** Marca como revisadas todas las que me transfirieron, de cualquier zona ("Marcar todas como revisadas" al cerrar sesión). */
+export const revisarRecibidas = (m) => `
+  UPDATE ${m.tabla} SET revisado = 1, usuariorevisado_id = $1
+   WHERE estado = 1 AND revisado IS NULL AND usuariorevisado_id IS NULL AND usuariorecibetur_id = $1 RETURNING id`;
+
 /** Pendientes restringidas que me compartieron (no las creé ni las tengo a cargo) y que me dieron algún permiso. */
 export const compartidasConmigo = (m, usuarioCod) => {
   const { params, p } = parametros();

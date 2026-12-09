@@ -443,9 +443,49 @@ export default class TurnosRegistrosService {
     return { turno: await registros.turnoIniciado(session, yo), yo };
   };
 
-  /** "Marcar tareas como revisadas": todas mis pendientes sin revisar pasan a revisadas. body: { zona_id }. */
+  /**
+   * Tareas que me transfirieron y aún no reviso, de cualquier zona: mientras haya alguna no se puede cerrar sesión (regla del original:
+   * «No puedes cerrar sesión con tareas pendientes por revisar»). Solo cuenta para quien puede revisar; quien no tiene el módulo, el permiso o
+   * las tablas instaladas no tiene nada que revisar y nunca queda bloqueado. { total, modulos: [{ clave, nombre, n }] }.
+   */
+  porRevisarAlSalir = async (session, usuarioCod) => {
+    const vacio = { total: 0, modulos: [] };
+    let usuario;
+    try {
+      ({ usuario } = await this.#base(session, usuarioCod, "tareas.revisar"));
+    } catch (err) {
+      if (err?.statusCode) return vacio; // sin módulo, sin permiso o sin tablas: no hay nada que revisar
+      throw err;
+    }
+    const porModulo = await registros.porRevisarRecibidas(session, Object.values(MODULOS), Number(usuario.usuario_cod));
+    const modulos = Object.values(MODULOS)
+      .map((m) => ({ clave: m.clave, nombre: m.titulo, n: porModulo[m.clave] ?? 0 }))
+      .filter((m) => m.n > 0);
+    return { total: modulos.reduce((s, m) => s + m.n, 0), modulos };
+  };
+
+  /** Marca como revisadas todas las que me transfirieron, de cualquier zona (la opción «marcar todas» al intentar cerrar sesión). */
+  #revisarTodasRecibidas = async (session, usuario) => {
+    const porModulo = {};
+    const total = await base.transaccion(session, async (con) => {
+      let suma = 0;
+      for (const m of Object.values(MODULOS)) {
+        const n = await registros.revisarRecibidas(con, m, Number(usuario.usuario_cod));
+        if (n > 0) porModulo[m.clave] = n;
+        suma += n;
+      }
+      if (suma > 0) {
+        await base.insertAuditoria(con, { usuarioCod: Number(usuario.usuario_cod), rolId: usuario.rol_id, accion: "revision", modulo: null, registroId: null, detalle: { masiva: true, todas: true, por_modulo: porModulo } });
+      }
+      return suma;
+    });
+    return { revisadas: total, por_modulo: porModulo };
+  };
+
+  /** "Marcar tareas como revisadas": todas mis pendientes sin revisar pasan a revisadas. body: { zona_id } o { todas: true } (todas las recibidas, de cualquier zona). */
   marcarRevisadas = async (session, usuarioCod, body = {}) => {
     const { usuario, alcance } = await this.#base(session, usuarioCod, "tareas.revisar");
+    if (bandera(body.todas)) return this.#revisarTodasRecibidas(session, usuario);
     const zonaId = this.#zonaConsultada(alcance, body);
     const porModulo = {};
     const total = await base.transaccion(session, async (con) => {
