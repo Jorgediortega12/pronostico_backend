@@ -10,6 +10,8 @@ import {
   TIMEOUT_LARGO,
   UCPS_DEFAULT,
 } from "./ajustes.whitelist.js";
+import { guardarEnPronosticos } from "./ajustes.envio.js";
+import { curvasAFilas } from "../utils/ajustesEnvio.js";
 
 // Servicio intermedio de la Mesa de ajustes: reenvía a EPM (/adjustments/*) SOLO lo ya validado por la
 // whitelist y arma `pronostico-emitido`/`reales` desde la BD del mercado (solo lectura).
@@ -82,7 +84,7 @@ const curvaDeFila = (fila) =>
 const soloSeguro = (v, porDefecto) =>
   String(v ?? "").replace(/[^A-Za-z0-9._-]+/g, "").replace(/\.{2,}/g, ".").replace(/^\.+|\.+$/g, "") || porDefecto;
 
-const nombreArchivoExcel = (meta) =>
+export const nombreArchivoExcel = (meta) =>
   `MA_${soloSeguro(meta?.ucp, "UCP") || "UCP"}_${soloSeguro(meta?.semana_inicio, "semana")}_v${soloSeguro(meta?.version, "0")}.xlsx`;
 
 /**
@@ -121,6 +123,7 @@ export function crearServicioAjustes(deps = {}) {
   const model = deps.model ?? AjustesModel.getInstance();
   const conectar = deps.conectar ?? createConectionPG;
   const guardar = deps.guardarEnDescargas ?? ((u, c) => guardarEnDescargas(u, c, { conectar }));
+  const enviar = deps.guardarEnPronosticos ?? ((u, d) => guardarEnPronosticos(u, d, { conectar }));
 
   // Aviso de "sin token" una sola vez por servicio (no global del módulo).
   let avisoSinToken = false;
@@ -283,6 +286,44 @@ export function crearServicioAjustes(deps = {}) {
     return { ...resultado, data: { ...corrida, descarga } };
   }
 
+  /**
+   * Envía una corrida APROBADA a Pronósticos como preview o como sesión (origen "mesa_ajustes").
+   * La corrida se vuelve a pedir a EPM (no se confía en curvas del navegador) y su UCP debe estar habilitada.
+   */
+  async function enviarAPronosticos({ id }, { destino }, user) {
+    const usuario = await usuarioDeSesion(user);
+    const { data: corrida } = await llamarEpm("corrida", { ruta: { id } });
+    const meta = corrida?.meta;
+    if (!meta || typeof meta !== "object") throw new AjustesError(502, MSG_GENERICO);
+    const ucp = verificarUcp(meta.ucp);
+    if (meta.estado !== "aprobada") {
+      throw new AjustesError(409, "Solo se puede enviar a Pronósticos una corrida aprobada");
+    }
+    let filas;
+    try {
+      filas = curvasAFilas(corrida.final_curves);
+    } catch (error) {
+      throw new AjustesError(422, error.message);
+    }
+    const archivo = nombreArchivoExcel(meta);
+    try {
+      const data = await enviar(user, {
+        destino,
+        ucp,
+        usuario,
+        filas,
+        observacion: `Enviado desde la Mesa de ajustes (corrida v${meta.version ?? "?"})`,
+        nombrearchivo: archivo,
+      });
+      return { status: 201, data };
+    } catch (error) {
+      Logger.error(
+        colors.red(`[ajustes] no se pudo enviar la corrida ${id} a Pronósticos (${destino}): ${error?.message ?? error}`),
+      );
+      throw new AjustesError(500, "No se pudo enviar la corrida a Pronósticos");
+    }
+  }
+
   const analogos = (body) => llamarEpm("analogos", { body: { ...body, ucp: verificarUcp(body.ucp) } });
 
   const acumuladoAnual = (q) => llamarEpm("acumuladoAnual", { query: { ...q, ucp: verificarUcp(q.ucp) } });
@@ -404,6 +445,7 @@ export function crearServicioAjustes(deps = {}) {
     version,
     patchPaso,
     aprobar,
+    enviarAPronosticos,
     analogos,
     acumuladoAnual,
     aprendizajeError,

@@ -49,6 +49,12 @@ En el modal de cargar sesión de Pronósticos (`ModalSelectSesion.tsx`) se disti
 ### EPM (`pronosticos_modelos`)
 Sin cambios previstos. Se descartan `GET /adjustments` (listado) y `POST /adjustments/{id}/reabrir` del diseño anterior.
 
+## Estado de la implementación (2026-12-10)
+Hecho en backend y frontend (rama `feat/ajustes-enviar-a-pronosticos`); probado con pruebas automáticas (cliente pg falso) y el diálogo en modo mock. **Falta probarlo contra una BD real.**
+- Backend: `utils/ajustesEnvio.js`, `utils/origenPronostico.js`, `services/ajustes.envio.js`, `enviarAPronosticos` en `ajustes.service.js`, ruta `POST /ajustes/corridas/:id/enviar-a-pronosticos`, `origen` en los listados de previews y de versiones de sesión, `tests/ajustes.envio.test.js`.
+- Frontend: `DialogoEnvioPronosticos.tsx` (se abre tras aprobar), `enviarAPronosticos` en provider/hook/mock/demo, chip "Mesa de ajustes" en `ModalSelectSesion.tsx`.
+- Decisiones tomadas al implementar (valores propuestos): (1) sin excluir las sesiones de la Mesa de `sesionEmitida`/`emisionesRetro`; (2) la sesión se enlaza a la cascada registrando el Excel también en `reportes > pronosticos > UCP > año > mes` (misma ruta, sin copiar); (3) solo filas `'P'`, sin histórico `'D'`; (4) todas las filas `'P'`; (5) reenviar la misma corrida crea una versión nueva.
+
 ## Decisiones pendientes
 1. **Realimentación de la Mesa**: ¿una sesión guardada desde la Mesa debe contar como "pronóstico emitido" para `sesionEmitida` / `emisionesRetro` (probable, es lo emitido) o excluirse con `origen IS DISTINCT FROM 'mesa_ajustes'`? Revisar con quien definió "Lo que aprendió" antes de implementar.
 2. **Dónde aparece la sesión en la cascada** MC > año > mes: depende de la carpeta del `archivo`. La Excel de la Mesa cuelga de "Mesa de ajustes" > UCP > año > mes, que quizá no es el árbol que recorre el modal. Verificar en la BD real y, si no aparece, registrar el archivo también en la carpeta de Pronósticos o listar por `origen`.

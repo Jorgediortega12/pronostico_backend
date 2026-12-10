@@ -1,6 +1,7 @@
 import * as querys from "../querys/sesion.query.js";
 import Logger from "../helpers/logger.js";
 import colors from "colors";
+import { asegurarColumnaOrigenTolerante } from "../utils/origenPronostico.js";
 import pkg from "pg";
 const { Client } = pkg;
 import dotenv from "dotenv";
@@ -89,7 +90,9 @@ export default class SesionModel {
   cargarArchivosVrSesiones = async (codcarpeta, client) => {
     try {
       await client.connect();
-      const result = await client.query(querys.cargarArchivoVrSesiones, [
+      const conOrigen = await asegurarColumnaOrigenTolerante(client, "sesiones");
+      const sql = conOrigen ? querys.cargarArchivoVrSesiones : querys.cargarArchivoVrSesionesSinOrigen;
+      const result = await client.query(sql, [
         codcarpeta,
       ]);
       return result.rows.length > 0 ? result.rows : null;
@@ -105,11 +108,13 @@ export default class SesionModel {
     try {
       await client.connect();
 
+      const conOrigen = await asegurarColumnaOrigenTolerante(client, "previews");
+
       // limpiar previews expirados
       await client.query(querys.eliminarVrPreviews);
 
       // cargar ultimos previews
-      const result = await client.query(querys.cargarVrPreviews);
+      const result = await client.query(conOrigen ? querys.cargarVrPreviews : querys.cargarVrPreviewsSinOrigen);
 
       return result.rows.length > 0 ? result.rows : null;
     } catch (error) {
