@@ -1,7 +1,7 @@
 import * as querys from "../querys/configuracion.query.js";
 import { createConectionPG } from "../helpers/connections.js";
 import { asegurarColumnaOrigen } from "../utils/origenPronostico.js";
-import { ORIGEN_MESA, nombrePronostico, rangoDeFilas } from "../utils/ajustesEnvio.js";
+import { ORIGEN_MESA, nombrePronostico, rangoDeFilas, tipoFilaSesion } from "../utils/ajustesEnvio.js";
 
 // Escritura en las tablas de Pronósticos (horario) de una corrida aprobada de la Mesa de ajustes.
 // Una sola conexión y una transacción: o queda todo (cabecera + días [+ archivo]) o nada.
@@ -87,14 +87,14 @@ export async function guardarEnPronosticos(
       codigo = r.rows[0].codigo;
       await client.query("UPDATE sesiones SET origen = $1 WHERE codigo = $2", [ORIGEN_MESA, codigo]);
       for (const f of filas) {
-        await client.query(querys.agregarDatosPronosticoxSesion, [codigo, "0", f.fecha, ...f.valores.map(sinCero), "", "P"]);
+        await client.query(querys.agregarDatosPronosticoxSesion, [codigo, "0", f.fecha, ...f.valores.map(sinCero), "", tipoFilaSesion(f.fecha, filas)]);
       }
       if (datos.nombrearchivo) {
         enCascada = await registrarArchivo(client, { ucp, fechaInicio: fechainicio, nombrearchivo: datos.nombrearchivo });
       }
     }
     await client.query("COMMIT");
-    return { codigo, nombre, version, destino, ...(esPreview ? {} : { en_cascada: Boolean(enCascada) }) };
+    return { codigo: Number(codigo), nombre, version, destino, ...(esPreview ? {} : { en_cascada: Boolean(enCascada) }) };
   } catch (error) {
     try {
       await client.query("ROLLBACK");

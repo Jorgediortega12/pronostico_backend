@@ -31,15 +31,27 @@ export function curvasAFilas(curvas) {
   });
 }
 
+const MS_DIA = 86_400_000;
+const aMs = (iso) => Date.parse(`${iso}T00:00:00Z`);
+const aIso = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+/** Primer día de la ventana reportada: última fecha - 6 días (como `exportarBulk`: ahí empiezan los 7 días `'P'`). */
+export const inicioVentanaReportada = (filas) => aIso(aMs(filas[filas.length - 1].fecha) - 6 * MS_DIA);
+
 /**
- * Nombre y rango como en Pronósticos: `{ucp}AGTE{dd}{mm}` (sesión) / `PREVIEW{ucp}AGTE{dd}{mm}` (preview), con dd/mm del primer
- * día de la ventana de 7 días (= semana_inicio) y la versión se calcula aparte (máxima existente + 1).
+ * Nombre como en Pronósticos: `{ucp}AGTE{dd}{mm}` (sesión) / `PREVIEW{ucp}AGTE{dd}{mm}` (preview). dd = día de la ventana
+ * reportada (última fecha - 6), mm = mes de la primera fecha; la versión se calcula aparte (máxima existente + 1).
+ * EPM entrega la curva final desde el día siguiente al corte hasta el domingo (p. ej. 15 días), no solo la semana.
  */
 export function nombrePronostico({ ucp, destino }, filas) {
-  const [, , mes, dia] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(filas[0].fecha);
+  const dia = inicioVentanaReportada(filas).slice(8, 10);
+  const mes = filas[0].fecha.slice(5, 7);
   const base = `${ucp}AGTE${dia}${mes}`;
   return destino === "preview" ? `PREVIEW${base}` : base;
 }
+
+/** Tipo de fila de una sesión: `'P'` los últimos 7 días (lo reportado) y `'PM'` los anteriores (lo que pone el modelo). */
+export const tipoFilaSesion = (fecha, filas) => (fecha >= inicioVentanaReportada(filas) ? "P" : "PM");
 
 /** Rango de fechas de la corrida (primera y última). */
 export function rangoDeFilas(filas) {

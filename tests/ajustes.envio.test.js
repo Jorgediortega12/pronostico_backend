@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { levantar, pedir, UUID, epmFalso, curva } from "./ajustes.helpers.js";
-import { curvasAFilas, nombrePronostico, rangoDeFilas } from "../src/utils/ajustesEnvio.js";
+import { curvasAFilas, nombrePronostico, rangoDeFilas, tipoFilaSesion, inicioVentanaReportada } from "../src/utils/ajustesEnvio.js";
 import { guardarEnPronosticos } from "../src/services/ajustes.envio.js";
 import { asegurarColumnaOrigen } from "../src/utils/origenPronostico.js";
 
@@ -44,6 +44,18 @@ test("nombrePronostico: igual que Pronósticos (dd/mm del primer día)", () => {
   const filas = curvasAFilas(curvas());
   assert.equal(nombrePronostico({ ucp: "Antioquia", destino: "sesion" }, filas), "AntioquiaAGTE2311");
   assert.equal(nombrePronostico({ ucp: "Antioquia", destino: "preview" }, filas), "PREVIEWAntioquiaAGTE2311");
+});
+
+test("curva de 15 días (corte+1 hasta el domingo): nombre por la ventana reportada y P/PM como Pronósticos", () => {
+  const quince = Object.fromEntries(Array.from({ length: 15 }, (_, i) => [`2026-12-${String(6 + i).padStart(2, "0")}`, curva()]));
+  const filas = curvasAFilas(quince);
+  assert.equal(inicioVentanaReportada(filas), "2026-12-14");
+  assert.equal(nombrePronostico({ ucp: "Antioquia", destino: "sesion" }, filas), "AntioquiaAGTE1412");
+  assert.equal(nombrePronostico({ ucp: "Antioquia", destino: "preview" }, filas), "PREVIEWAntioquiaAGTE1412");
+  const tipos = filas.map((f) => tipoFilaSesion(f.fecha, filas));
+  assert.deepEqual(tipos, [...Array(8).fill("PM"), ...Array(7).fill("P")]);
+  // una semana sola (7 días): todo reportado
+  assert.deepEqual(curvasAFilas(curvas()).map((f, _i, a) => tipoFilaSesion(f.fecha, a)), Array(7).fill("P"));
 });
 
 test("endpoint: preview y sesión de una corrida aprobada", () => {
