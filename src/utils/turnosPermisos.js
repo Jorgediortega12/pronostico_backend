@@ -226,6 +226,21 @@ export const finDelTurno = (turno, ahora = new Date()) => {
   return new Date(inicioDia + dias * DIA_MS + finMin * 60000 - DESFASE_MS);
 };
 
+/**
+ * Instante en que empezó el turno que está en curso en `ahora` (hora de Colombia, UTC-5 todo el año): la última vez que el reloj marcó `hora_inicio`.
+ * AMANECIDA a las 03:00 empezó a las 22:00 del día anterior; MAÑANA a las 09:00 empezó a las 06:00 de ese mismo día.
+ */
+export const inicioDelTurno = (turno, ahora = new Date()) => {
+  const DESFASE_MS = -5 * 3600 * 1000;
+  const DIA_MS = 86400000;
+  const local = ahora.getTime() + DESFASE_MS;
+  const inicioDia = Math.floor(local / DIA_MS) * DIA_MS;
+  const minAhora = Math.floor((local - inicioDia) / 60000);
+  const iniMin = aMinutos(turno.hora_inicio);
+  const dias = iniMin <= minAhora ? 0 : -1;
+  return new Date(inicioDia + dias * DIA_MS + iniMin * 60000 - DESFASE_MS);
+};
+
 // ── Alcance por zona y sección ────────────────────────────────────────────────────────────────────────────────────────
 /**
  * zonas: [{id, nombre, secciones: [{id, nombre}]}] activas. asignaciones: [{zona_id, seccion_id}] activas del usuario.

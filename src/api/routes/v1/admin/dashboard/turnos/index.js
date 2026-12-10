@@ -57,6 +57,9 @@ export default function () {
   router.get("/transferir/destinatarios", controllers.destinatarios);
   router.post("/transferir", controllers.transferir);
 
+  // Consultas: búsqueda de tareas en todos los módulos (texto, estado, fechas, quién la creó, zona, turno…).
+  router.get("/consultas", controllers.consultar);
+
   // Entregas enviadas y recibidas (solo las propias).
   router.get("/entregas", controllers.entregasListar);
   router.get("/entregas/:id", controllers.entregaDetalle);
