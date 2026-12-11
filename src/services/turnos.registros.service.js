@@ -1,4 +1,5 @@
 import TurnosService from "./turnos.service.js";
+import Logger from "../helpers/logger.js";
 import TurnosModel from "../models/turnos.model.js";
 import TurnosRegistrosModel from "../models/turnos.registros.model.js";
 import TurnosColaboracionModel from "../models/turnos.colaboracion.model.js";
@@ -243,10 +244,19 @@ export default class TurnosRegistrosService {
     return { modulo: m.clave, total, pagina, limite, filas: await adaptarFilas(session, m, filas, usuario) };
   };
 
-  obtener = async (session, usuarioCod, clave, id) => {
+  obtener = async (session, usuarioCod, clave, id, { visto = false } = {}) => {
     const m = modulo(clave);
     const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.ver");
     const fila = await this.#existente(session, m, idValido(id), alcance, usuario, "ver");
+    if (visto) {
+      // Abrir una tarea que me compartieron cuenta como revisarla: quien ayuda en una tarea no queda bloqueado por algo que ya vio.
+      try {
+        await registros.asegurarRevision(session);
+        await registros.revisarUnaCompartida(session, m, Number(fila.id), Number(usuario.usuario_cod));
+      } catch (err) {
+        Logger.error(`[turnos.obtener] no se pudo marcar la tarea compartida como vista: ${err.message}`);
+      }
+    }
     return (await adaptarFilas(session, m, [fila], usuario))[0];
   };
 
@@ -466,11 +476,13 @@ export default class TurnosRegistrosService {
 
   /** Marca como revisadas todas las que me transfirieron, de cualquier zona (la opción «marcar todas» al intentar cerrar sesión). */
   #revisarTodasRecibidas = async (session, usuario) => {
+    await registros.asegurarRevision(session);
     const porModulo = {};
     const total = await base.transaccion(session, async (con) => {
       let suma = 0;
       for (const m of Object.values(MODULOS)) {
-        const n = await registros.revisarRecibidas(con, m, Number(usuario.usuario_cod));
+        // Lo que me transfirieron y lo que me compartieron para ayudar: las dos cosas se revisan antes de salir.
+        const n = (await registros.revisarRecibidas(con, m, Number(usuario.usuario_cod))) + (await registros.revisarCompartidas(con, m, Number(usuario.usuario_cod)));
         if (n > 0) porModulo[m.clave] = n;
         suma += n;
       }
@@ -505,14 +517,16 @@ export default class TurnosRegistrosService {
     return { revisadas: total, por_modulo: porModulo };
   };
 
-  /** Al abrir una tarea recibida por transferencia queda revisada (si nadie la había revisado). Repetirlo no hace nada. */
+  /** Al abrir una tarea recibida por transferencia o compartida conmigo queda revisada (para mí). Repetirlo no hace nada. */
   revisar = async (session, usuarioCod, clave, id) => {
     const m = modulo(clave);
     const { usuario, alcance } = await this.#base(session, usuarioCod, "tareas.revisar");
     const idn = idValido(id);
     await this.#existente(session, m, idn, alcance, usuario, "ver");
+    await registros.asegurarRevision(session);
     await base.transaccion(session, async (con) => {
-      if (await registros.revisarUna(con, m, idn, Number(usuario.usuario_cod))) {
+      const compartida = await registros.revisarUnaCompartida(con, m, idn, Number(usuario.usuario_cod));
+      if ((await registros.revisarUna(con, m, idn, Number(usuario.usuario_cod))) || compartida) {
         await base.insertAuditoria(con, { usuarioCod: Number(usuario.usuario_cod), rolId: usuario.rol_id, accion: "revision", modulo: m.clave, registroId: idn, detalle: {} });
       }
     });

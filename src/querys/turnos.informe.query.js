@@ -32,3 +32,19 @@ export const listarInformes = `
 
 export const informePorId = `
   SELECT id, usuario_cod, ruta FROM "SphaerAI_turnos_informes_diarios" WHERE id = $1`;
+
+/** Quienes reciben el turno de un informe (una fila por entrega de esa transferencia), con su firma y si ya confirmaron. */
+export const receptoresDeInforme = `
+  SELECT e.id::int AS entrega_id, e.numero, u.cod, u.usuario, u.pnombre, u.snombre, u.papellido, u.sapellido, tu.firma_imagen,
+         to_char(e.recibida_en AT TIME ZONE 'America/Bogota', 'YYYY-MM-DD"T"HH24:MI:SS') AS recibida
+    FROM "SphaerAI_turnos_entrega" e
+    JOIN usu_usuario u ON u.cod = e.usuario_recibe
+    LEFT JOIN "SphaerAI_turnos_usuario" tu ON tu.usuario_cod = u.cod
+   WHERE e.informe_id = $1
+   ORDER BY e.numero`;
+
+/** Informe ligado a una entrega, para quien entregó o recibió (o ve todas): id, dueño y ruta. */
+export const informeDeEntrega = `
+  SELECT i.id, i.usuario_cod, i.ruta
+    FROM "SphaerAI_turnos_entrega" e JOIN "SphaerAI_turnos_informes_diarios" i ON i.id = e.informe_id
+   WHERE e.id = $1`;

@@ -1,5 +1,6 @@
 import { createConectionPG } from "../helpers/connections.js";
 import * as q from "../querys/turnos.registros.query.js";
+import { claveEmpresa } from "../utils/turnosArchivos.js";
 
 // Acceso a datos de los registros. `destino` es la sesión de la empresa o una conexión dentro de una transacción (ver TurnosModel.transaccion).
 const conexion = (destino) => (typeof destino?.query === "function" ? destino : createConectionPG(destino));
@@ -65,7 +66,18 @@ export default class TurnosRegistrosModel {
     return (await createConectionPG(session).query(sql, params)).rows;
   };
 
+  /** Crea la tabla de revisión por persona la primera vez que se usa la empresa en este proceso (no depende de un script aparte). */
+  #revisionLista = new Set();
+  asegurarRevision = async (session) => {
+    const clave = claveEmpresa(session);
+    if (this.#revisionLista.has(clave)) return;
+    const con = createConectionPG(session);
+    if (!(await con.query(q.existeTablaRevision)).rows[0].existe) await con.query(q.crearTablaRevision);
+    this.#revisionLista.add(clave);
+  };
+
   compartidasConmigo = async (session, modulo, usuarioCod) => {
+    await this.asegurarRevision(session);
     const { sql, params } = q.compartidasConmigo(modulo, usuarioCod);
     return (await createConectionPG(session).query(sql, params)).rows;
   };
@@ -89,10 +101,21 @@ export default class TurnosRegistrosModel {
 
   /** { clave de módulo: cantidad } de las tareas recibidas que aún no reviso (todas las zonas). */
   porRevisarRecibidas = async (session, modulos, usuarioCod) => {
-    const { sql, params } = q.porRevisarRecibidas(modulos, usuarioCod);
-    const { rows } = await createConectionPG(session).query(sql, params);
-    return Object.fromEntries(rows.map((r) => [r.modulo, r.n]));
+    await this.asegurarRevision(session);
+    const recibidas = q.porRevisarRecibidas(modulos, usuarioCod);
+    const compartidas = q.porRevisarCompartidas(modulos, usuarioCod);
+    const con = createConectionPG(session);
+    const [a, b] = await Promise.all([con.query(recibidas.sql, recibidas.params), con.query(compartidas.sql, compartidas.params)]);
+    const suma = {};
+    for (const r of [...a.rows, ...b.rows]) suma[r.modulo] = (suma[r.modulo] ?? 0) + r.n;
+    return suma;
   };
+
+  /** Cantidad de tareas compartidas conmigo que pasaron a revisadas (para mí). Requiere asegurarRevision antes. */
+  revisarCompartidas = async (destino, modulo, usuarioCod) => (await conexion(destino).query(q.revisarCompartidas(modulo), [usuarioCod])).rowCount;
+
+  /** true si la tarea es una compartida conmigo y quedó revisada ahora. Requiere asegurarRevision antes. */
+  revisarUnaCompartida = async (destino, modulo, id, usuarioCod) => (await conexion(destino).query(q.revisarUnaCompartida(modulo), [usuarioCod, id])).rowCount === 1;
 
   /** Cantidad de tareas recibidas que pasaron a revisadas (todas las zonas). */
   revisarRecibidas = async (destino, modulo, usuarioCod) => (await conexion(destino).query(q.revisarRecibidas(modulo), [usuarioCod])).rowCount;

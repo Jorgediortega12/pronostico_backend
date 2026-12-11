@@ -76,7 +76,7 @@ export const listarRegistros = async (req, res) => {
 
 export const obtenerRegistro = async (req, res) => {
   try {
-    return SuccessResponse(res, await registros.obtener(req.user.session, usuario(req), req.params.modulo, req.params.id), "Registro");
+    return SuccessResponse(res, await registros.obtener(req.user.session, usuario(req), req.params.modulo, req.params.id, { visto: true }), "Registro");
   } catch (err) {
     return errorRegistro(res, err, "turnos.registros.obtener");
   }
@@ -157,7 +157,10 @@ export const porRevisar = async (req, res) => {
 
 export const marcarRevisadas = async (req, res) => {
   try {
-    return SuccessResponse(res, await registros.marcarRevisadas(req.user.session, usuario(req), req.body), "Tareas marcadas como revisadas");
+    const resultado = await registros.marcarRevisadas(req.user.session, usuario(req), req.body);
+    // Revisar todo lo que me enviaron es haberlo recibido: las entregas quedan confirmadas.
+    const recepciones = await entregas.confirmarRevisadas(req.user.session, usuario(req));
+    return SuccessResponse(res, { ...resultado, recepciones_confirmadas: recepciones }, "Tareas marcadas como revisadas");
   } catch (err) {
     return errorRegistro(res, err, "turnos.marcarRevisadas");
   }
@@ -165,7 +168,9 @@ export const marcarRevisadas = async (req, res) => {
 
 export const revisarRegistro = async (req, res) => {
   try {
-    return SuccessResponse(res, await registros.revisar(req.user.session, usuario(req), req.params.modulo, req.params.id), "Registro revisado");
+    const registro = await registros.revisar(req.user.session, usuario(req), req.params.modulo, req.params.id);
+    await entregas.confirmarRevisadas(req.user.session, usuario(req)); // si era lo último que faltaba de una entrega, queda recibida
+    return SuccessResponse(res, registro, "Registro revisado");
   } catch (err) {
     return errorRegistro(res, err, "turnos.registros.revisar");
   }
@@ -212,6 +217,31 @@ export const entregaDetalle = async (req, res) => {
     return SuccessResponse(res, await entregas.detalle(req.user.session, usuario(req), req.params.id), "Entrega");
   } catch (err) {
     return errorRegistro(res, err, "turnos.entrega");
+  }
+};
+
+export const entregasPorConfirmar = async (req, res) => {
+  try {
+    return SuccessResponse(res, await entregas.porConfirmar(req.user.session, usuario(req)), "Entregas por confirmar");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.entregas.porConfirmar");
+  }
+};
+
+export const entregaConfirmar = async (req, res) => {
+  try {
+    return SuccessResponse(res, await entregas.confirmar(req.user.session, usuario(req), req.params.id), "Recepción confirmada");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.entrega.confirmar");
+  }
+};
+
+/** Informe diario de una entrega (con las firmas de quienes ya confirmaron), para quien entregó o recibió. */
+export const entregaInforme = async (req, res) => {
+  try {
+    return enviarExcel(res, await entregas.informe(req.user.session, usuario(req), req.params.id));
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.entrega.informe");
   }
 };
 

@@ -266,7 +266,9 @@ export default class TurnosColaboracionService {
     for (const m of Object.values(MODULOS)) {
       const crudas = (await registros.compartidasConmigo(session, m, yo)).filter((f) => puedeVerRegistro(alcance, f.zona_id));
       if (crudas.length === 0) continue;
-      const filas = await adaptarFilas(session, m, crudas, usuario);
+      const porRevisar = new Map(crudas.map((f) => [Number(f.id), f.compartida_por_revisar === true]));
+      // «por_revisar_compartida»: me la compartieron y todavía no la he abierto ni marcado como revisada (bloquea cerrar sesión).
+      const filas = (await adaptarFilas(session, m, crudas, usuario)).map((f) => ({ ...f, por_revisar_compartida: porRevisar.get(Number(f.id)) === true }));
       salida.push({ clave: m.clave, total: filas.length, filas });
       total += filas.length;
     }

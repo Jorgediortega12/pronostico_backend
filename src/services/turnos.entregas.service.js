@@ -165,12 +165,87 @@ export default class TurnosEntregasService {
     let informeGuardado = null;
     if (informePrevio) {
       try {
-        informeGuardado = await informe.guardar(session, usuarioCod, informePrevio.buffer, ahora);
+        informeGuardado = await informe.guardar(session, usuarioCod, informePrevio.buffer, ahora, informePrevio.copia);
+        // Cada entrega queda ligada a este informe: al confirmar quien recibe, el archivo se actualiza con su firma.
+        await entregas.vincularInforme(session, informeGuardado.id, resultado.map((r) => r.id));
       } catch (err) {
         Logger.error(`[turnos.transferir] no se pudo guardar el informe diario: ${err.message}`);
       }
     }
     return { total: lista.length, constancias: constancias.length, entregas: resultado, informe: informeGuardado };
+  };
+
+  /**
+   * Quien recibió el turno confirma que lo recibió. Solo la persona a quien se entregó, una sola vez. Si la entrega traía informe diario,
+   * se rehace con su nombre, fecha, hora y firma (sin firma guardada en su perfil igual se confirma, y el informe lo dice). Que el informe
+   * no se pueda actualizar no deshace la confirmación.
+   */
+  confirmar = async (session, usuarioCod, id) => {
+    const { usuario } = await this.#puedeVer(session, usuarioCod);
+    const entregaId = Number(id);
+    if (!Number.isInteger(entregaId) || entregaId <= 0) throw errorHttp(400, "Identificador no válido.");
+    const yo = Number(usuario.usuario_cod);
+    const hecha = await entregas.confirmarRecepcion(session, entregaId, yo);
+    if (!hecha) {
+      const fila = await entregas.estadoDeEntrega(session, entregaId);
+      if (!fila || Number(fila.recibe_cod) !== yo) throw errorHttp(404, "La entrega no existe o no es tuya.");
+      throw errorHttp(409, "Ya confirmaste la recepción de esta entrega.");
+    }
+    await base.insertAuditoria(session, { usuarioCod: yo, rolId: usuario.rol_id, accion: "recepcion", entregaId, detalle: { numero: hecha.numero, informe_id: hecha.informe_id } });
+
+    let informeActualizado = false;
+    if (hecha.informe_id) {
+      try {
+        informeActualizado = await informe.actualizarRecepcion(session, hecha.informe_id);
+      } catch (err) {
+        Logger.error(`[turnos.confirmar] no se pudo actualizar el informe diario de la entrega ${hecha.numero}: ${err.message}`);
+      }
+    }
+    notificaciones.recepcion(session, { actor: usuario, entrega: { entregaCod: hecha.entrega_cod, numero: hecha.numero } });
+    return { id: hecha.id, numero: hecha.numero, recibida_en: hecha.recibida_en, informe_actualizado: informeActualizado };
+  };
+
+  /**
+   * Al marcar como revisadas las tareas que me enviaron, lo que ya revisé del todo cuenta como recibido: se confirma cada entrega cuyas
+   * tareas quedaron todas revisadas (con su informe y aviso, igual que al confirmar a mano). Nunca falla: la revisión ya se hizo.
+   * Devuelve cuántas entregas se confirmaron.
+   */
+  confirmarRevisadas = async (session, usuarioCod) => {
+    try {
+      const { usuario } = await this.#puedeVer(session, usuarioCod);
+      const ids = await entregas.entregasRevisadas(session, Object.values(MODULOS), Number(usuario.usuario_cod));
+      let n = 0;
+      for (const id of ids) {
+        try {
+          await this.confirmar(session, usuarioCod, id);
+          n++;
+        } catch (err) {
+          if (err.statusCode !== 409) throw err; // 409: ya estaba confirmada
+        }
+      }
+      return n;
+    } catch (err) {
+      Logger.error(`[turnos.confirmarRevisadas] no se pudieron confirmar las entregas revisadas: ${err.message}`);
+      return 0;
+    }
+  };
+
+  /** Entregas que me hicieron y aún no confirmé: alimentan el aviso de Mi turno y el contador del menú. */
+  porConfirmar = async (session, usuarioCod) => {
+    const { usuario } = await this.#puedeVer(session, usuarioCod);
+    const filas = await entregas.porConfirmar(session, Number(usuario.usuario_cod));
+    return { total: filas.length, entregas: filas.map(({ entrega_nombre, ...e }) => ({ ...e, entrega: { nombre: entrega_nombre } })) };
+  };
+
+  /** Informe diario de una entrega (con lo que ya se haya firmado). Es de quien lo generó: quien recibe confirma, no lo descarga. */
+  informe = async (session, usuarioCod, id) => {
+    const { usuario } = await this.#puedeVer(session, usuarioCod);
+    const entregaId = Number(id);
+    const yo = Number(usuario.usuario_cod);
+    const fila = Number.isInteger(entregaId) && entregaId > 0 ? await entregas.estadoDeEntrega(session, entregaId) : null;
+    if (!fila || Number(fila.entrega_cod) !== yo) throw errorHttp(404, "La entrega no existe o no es tuya.");
+    if (!fila.informe_id) throw errorHttp(404, "Esta entrega no tiene informe diario.");
+    return informe.abrirPorId(session, fila.informe_id);
   };
 
   /**

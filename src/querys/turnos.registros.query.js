@@ -221,16 +221,53 @@ export const revisarRecibidas = (m) => `
   UPDATE ${m.tabla} SET revisado = 1, usuariorevisado_id = $1
    WHERE estado = 1 AND revisado IS NULL AND usuariorevisado_id IS NULL AND usuariorecibetur_id = $1 RETURNING id`;
 
+/** Pendiente, restringida, con algún permiso para mí y que no creé ni tengo a cargo: lo que me compartieron para ayudar. `yo` es el marcador de mi código. */
+const compartidaAMi = (m, yo) => `r.estado = 1
+    AND EXISTS (SELECT 1 FROM "SphaerAI_turnos_tarea_acceso" ta WHERE ta.modulo = '${m.clave}' AND ta.registro_id = r.id)
+    AND ${concedidoAMi(m, yo)}
+    AND r.usuariocrear_id IS DISTINCT FROM ${yo} AND r.usuariorecibetur_id IS DISTINCT FROM ${yo}`;
+
+/** Todavía no la he visto ni marcado como revisada (la marca es por persona: lo que otra persona revise no cuenta para mí). */
+const sinRevisionMia = (m, yo) => `NOT EXISTS (SELECT 1 FROM "SphaerAI_turnos_tarea_revision" tr WHERE tr.usuario_cod = ${yo} AND tr.modulo = '${m.clave}' AND tr.registro_id = r.id)`;
+
+/** Revisión por persona de las tareas compartidas (quien ayuda en una tarea también debe revisarla antes de cerrar sesión). */
+export const existeTablaRevision = `SELECT to_regclass('"SphaerAI_turnos_tarea_revision"') IS NOT NULL AS existe`;
+export const crearTablaRevision = `
+  CREATE TABLE IF NOT EXISTS "SphaerAI_turnos_tarea_revision" (
+    usuario_cod BIGINT NOT NULL REFERENCES usu_usuario(cod),
+    modulo      VARCHAR(50) NOT NULL,
+    registro_id INTEGER NOT NULL,
+    revisada_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (usuario_cod, modulo, registro_id)
+  )`;
+
+/** Compartidas conmigo que aún no he revisado: una fila por módulo (se suman a las recibidas al cerrar sesión). */
+export const porRevisarCompartidas = (modulos, usuarioCod) => ({
+  sql: modulos
+    .map((m) => `SELECT '${m.clave}' AS modulo, count(*)::int AS n FROM ${m.tabla} r WHERE ${compartidaAMi(m, "$1")} AND ${sinRevisionMia(m, "$1")}`)
+    .join(" UNION ALL "),
+  params: [usuarioCod],
+});
+
+/** Marca como revisadas (para mí) todas las compartidas conmigo. */
+export const revisarCompartidas = (m) => `
+  INSERT INTO "SphaerAI_turnos_tarea_revision" (usuario_cod, modulo, registro_id)
+  SELECT $1, '${m.clave}', r.id FROM ${m.tabla} r WHERE ${compartidaAMi(m, "$1")} AND ${sinRevisionMia(m, "$1")}
+  ON CONFLICT DO NOTHING RETURNING registro_id`;
+
+/** Marca como revisada (para mí) una tarea compartida conmigo; no hace nada si no lo es o ya la había revisado. */
+export const revisarUnaCompartida = (m) => `
+  INSERT INTO "SphaerAI_turnos_tarea_revision" (usuario_cod, modulo, registro_id)
+  SELECT $1, '${m.clave}', r.id FROM ${m.tabla} r WHERE r.id = $2 AND ${compartidaAMi(m, "$1")} AND ${sinRevisionMia(m, "$1")}
+  ON CONFLICT DO NOTHING RETURNING registro_id`;
+
 /** Pendientes restringidas que me compartieron (no las creé ni las tengo a cargo) y que me dieron algún permiso. */
 export const compartidasConmigo = (m, usuarioCod) => {
   const { params, p } = parametros();
   const yo = p(usuarioCod);
-  const donde = `WHERE r.estado = 1
-    AND EXISTS (SELECT 1 FROM "SphaerAI_turnos_tarea_acceso" ta WHERE ta.modulo = '${m.clave}' AND ta.registro_id = r.id)
-    AND ${concedidoAMi(m, yo)}
-    AND r.usuariocrear_id IS DISTINCT FROM ${yo} AND r.usuariorecibetur_id IS DISTINCT FROM ${yo}`;
+  const donde = `WHERE ${compartidaAMi(m, yo)}`;
   const orden = m.fechaInicio ? `r.${m.fechaInicio} DESC NULLS LAST, r.id DESC` : "r.id DESC";
-  return { sql: `${seleccion(m)} ${desdeYJoins(m)} ${donde} ORDER BY ${orden} LIMIT 500`, params };
+  return { sql: `${seleccion(m)}, ${sinRevisionMia(m, yo)} AS compartida_por_revisar ${desdeYJoins(m)} ${donde} ORDER BY ${orden} LIMIT 500`, params };
 };
 
 export const obtener = (m) => `${seleccion(m)} ${desdeYJoins(m)} WHERE r.id = $1`;

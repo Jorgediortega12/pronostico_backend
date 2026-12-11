@@ -62,7 +62,10 @@ export default function () {
 
   // Entregas enviadas y recibidas (solo las propias).
   router.get("/entregas", controllers.entregasListar);
+  router.get("/entregas/por-confirmar", controllers.entregasPorConfirmar); // antes de /entregas/:id
   router.get("/entregas/:id", controllers.entregaDetalle);
+  router.post("/entregas/:id/confirmar", controllers.entregaConfirmar); // quien recibió el turno confirma la recepción
+  router.get("/entregas/:id/informe", controllers.entregaInforme); // informe diario de la entrega, con las firmas ya puestas
 
   // Informe diario (Excel): descarga cuando se quiera, marcas de qué tareas entran y los informes guardados al transferir el turno.
   router.get("/informe-diario", controllers.descargarInforme);

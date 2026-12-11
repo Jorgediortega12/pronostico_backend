@@ -21,4 +21,8 @@ export default class TurnosInformeModel {
   listarInformes = async (session, usuarioCod) => (await createConectionPG(session).query(q.listarInformes, [usuarioCod])).rows;
 
   informePorId = async (session, id) => (await createConectionPG(session).query(q.informePorId, [id])).rows[0] ?? null;
+
+  receptoresDeInforme = async (session, informeId) => (await createConectionPG(session).query(q.receptoresDeInforme, [informeId])).rows;
+
+  informeDeEntrega = async (session, entregaId) => (await createConectionPG(session).query(q.informeDeEntrega, [entregaId])).rows[0] ?? null;
 }

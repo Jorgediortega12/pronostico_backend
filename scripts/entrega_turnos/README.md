@@ -25,6 +25,15 @@ Un jefe de turno puede invitar a otro jefe (de la misma zona) con la plantilla *
 equipo o personas. Cada persona o equipo guarda **quién lo agregó**: quien colabora solo cambia lo que él agregó, el responsable cambia todo, y al quitar a una persona también se quita a quienes ella agregó
 (se informa). Qué roles pueden invitar a cuáles se edita en Configuración → Permisos por rol («A quién puede dar permisos»; de fábrica el jefe invita a jefes y operadores). Prueba: `probar_sesion.mjs`.
 
+### Confirmación de recepción del turno (nuevo)
+
+`13_recepcion.sql` (después de `01_crear_tablas.sql`): agrega a la entrega `informe_id` (el informe diario generado al transferir) y `recibida_en` (cuándo confirmó quien recibe).
+Idempotente. **Es opcional correrlo a mano**: el backend agrega las dos columnas solo la primera vez que se usa la empresa.
+Qué hace: al transferir el turno el informe diario sale con quien recibe «Pendiente de recibir»; cada persona que recibe confirma en Entregas → Recibidas y el informe se rehace
+con su nombre, fecha, hora y firma (la de su perfil; sin firma guardada igual se confirma y el informe lo dice). Junto al Excel se guarda `<informe>.xlsx.datos.json`, la copia de
+lo que se dibujó, para rehacerlo sin volver a consultar las tareas. Solo quien entregó descarga el informe firmado (desde Entregas → Enviadas): quien recibe confirma, no lo descarga.
+Prueba: `node scripts/entrega_turnos/probar_recepcion.mjs` (base de pruebas con zona, sección, turno «TARDE» y al menos 2 jefes de turno y un operador).
+
 ### Avisos y tiempo real (nuevo)
 
 `09_avisos.sql` (después de `08_colaboracion.sql`): tabla de notificaciones (avisos). Sin ejecutarlo, todo funciona igual pero no se guardan las notificaciones (los eventos en vivo sí llegan).

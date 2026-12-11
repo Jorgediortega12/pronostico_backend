@@ -7,7 +7,7 @@ import { MODULOS, moduloPorClave } from "../utils/turnosModulos.js";
 import { permiteAlcance } from "../utils/turnosPermisos.js";
 import { fechaLocalColombia } from "../utils/turnosRegistros.js";
 import { alcanceDelTurno, desdeDelTurno } from "../utils/turnosAlcanceTurno.js";
-import { construirInformeExcel, fechaParaExcel } from "../utils/turnosInformeExcel.js";
+import { construirInformeExcel, fechaParaExcel, datosAJson, datosDeJson } from "../utils/turnosInformeExcel.js";
 import { claveEmpresa, rutaInforme, guardarArchivo, leerArchivo } from "../utils/turnosArchivos.js";
 
 const turnos = TurnosService.getInstance();
@@ -19,6 +19,8 @@ const errorHttp = (statusCode, message, extra = {}) => Object.assign(new Error(m
 const idONull = (v) => (v == null || v === "" || Number(v) === 0 ? null : Number(v));
 const nombreDe = (u) => [u.pnombre, u.snombre, u.papellido, u.sapellido].filter(Boolean).join(" ").trim() || u.usuario;
 const MAX_MARCAS = 500;
+const NOTA_PENDIENTE = "Pendiente de recibir";
+const SUFIJO_COPIA = ".datos.json";
 
 /** "2026-11-20T15:30:00" -> "20/11/2026 15:30". */
 const fechaLegible = (local) => {
@@ -82,28 +84,35 @@ export default class TurnosInformeService {
     const quienesRecibe = receptores.map((c) => personas.find((p) => Number(p.cod) === c)).filter(Boolean);
 
     const zona = ctx.alcance.zonas.find((z) => z.id === zonaId);
-    const buffer = await construirInformeExcel({
+    const datos = {
       titulo: "INFORME DIARIO DE OPERACIÓN",
       meta: `Zona: ${zona?.nombre ?? "Sin asignar"} · Generado: ${fechaLegible(fechaLocal)} · Entrega: ${entrega ? nombreDe(entrega) : "—"}`,
       secciones,
       constancias,
+    };
+    // Quien recibe firma al CONFIRMAR la recepción (ver actualizarRecepcion): al generar el informe cada persona sale "pendiente de recibir".
+    const recibe = quienesRecibe.length
+      ? quienesRecibe.map((p) => ({ nombre: nombreDe(p), firma: null, nota: NOTA_PENDIENTE }))
+      : [{ nombre: "", firma: null }];
+    const buffer = await construirInformeExcel({
+      ...datos,
       entrega: { nombre: entrega ? nombreDe(entrega) : "", firma: entrega ? await leerArchivo(entrega.firma_imagen) : null },
-      recibe: {
-        nombre: quienesRecibe.map(nombreDe).join(", "),
-        firma: quienesRecibe.length === 1 ? await leerArchivo(quienesRecibe[0].firma_imagen) : null, // con varias personas no hay una sola firma
-      },
+      recibe,
     });
 
     const { nombre } = rutaInforme({ session, usuarioCod: yo, fechaLocal });
-    const id = opciones.almacenar ? (await this.guardar(session, yo, buffer, ahora)).id : null;
-    return { buffer, nombre, id };
+    // Copia de lo dibujado (sin firmas) para rehacer el informe cuando alguien confirme la recepción.
+    const copia = { datos, entregaCod: yo };
+    const id = opciones.almacenar ? (await this.guardar(session, yo, buffer, ahora, copia)).id : null;
+    return { buffer, nombre, id, copia };
   };
 
   /** Guarda un informe ya generado en la carpeta de la empresa y lo registra en el histórico de quien lo generó. */
-  guardar = async (session, usuarioCod, buffer, ahora = new Date()) => {
+  guardar = async (session, usuarioCod, buffer, ahora = new Date(), copia = null) => {
     const yo = Number(usuarioCod);
     const { nombre, relativa } = rutaInforme({ session, usuarioCod: yo, fechaLocal: fechaLocalColombia(ahora) });
     await guardarArchivo(relativa, buffer);
+    if (copia) await guardarArchivo(`${relativa}${SUFIJO_COPIA}`, Buffer.from(datosAJson(copia), "utf8"));
     const fila = await informes.insertarInforme(session, yo, relativa);
     return { id: Number(fila.id), nombre };
   };
@@ -169,6 +178,47 @@ export default class TurnosInformeService {
     if (!fila || Number(fila.usuario_cod) !== Number(ctx.usuario.usuario_cod)) throw errorHttp(404, "El informe no existe.");
     // La ruta guardada debe pertenecer a la carpeta de esta empresa.
     if (!String(fila.ruta).startsWith(`${claveEmpresa(session)}/`)) throw errorHttp(404, "El informe no existe.");
+    const buffer = await leerArchivo(fila.ruta);
+    if (!buffer) throw errorHttp(404, "El archivo del informe ya no está disponible.");
+    return { buffer, nombre: fila.ruta.split("/").pop() };
+  };
+
+  /**
+   * Rehace el informe de una transferencia con el estado actual de quienes reciben: a cada persona que ya confirmó se le pone su firma
+   * (si tiene guardada una en su perfil), la fecha y la hora; las demás siguen "pendiente de recibir". Sobrescribe el mismo archivo.
+   * Devuelve false si el informe no se puede rehacer (es anterior a este cambio y no guardó su copia, o ya no está el archivo).
+   */
+  actualizarRecepcion = async (session, informeId) => {
+    const fila = await informes.informePorId(session, Number(informeId));
+    if (!fila || !String(fila.ruta).startsWith(`${claveEmpresa(session)}/`)) return false;
+    const crudo = await leerArchivo(`${fila.ruta}${SUFIJO_COPIA}`);
+    if (!crudo) return false;
+    const { datos, entregaCod } = datosDeJson(crudo.toString("utf8"));
+    const receptores = await informes.receptoresDeInforme(session, Number(informeId));
+    if (receptores.length === 0) return false;
+    const [entrega] = await informes.personas(session, [Number(entregaCod)]);
+    const recibe = [];
+    for (const r of receptores) {
+      if (!r.recibida) {
+        recibe.push({ nombre: nombreDe(r), firma: null, nota: NOTA_PENDIENTE });
+        continue;
+      }
+      const firma = await leerArchivo(r.firma_imagen);
+      recibe.push({ nombre: nombreDe(r), firma, nota: `Recibido el ${fechaLegible(r.recibida)}${firma ? "" : " · sin firma registrada"}` });
+    }
+    const buffer = await construirInformeExcel({
+      ...datos,
+      entrega: { nombre: entrega ? nombreDe(entrega) : "", firma: entrega ? await leerArchivo(entrega.firma_imagen) : null },
+      recibe,
+    });
+    await guardarArchivo(fila.ruta, buffer);
+    return true;
+  };
+
+  /** Contenido de un informe guardado, sin revisar de quién es: quien llama ya comprobó que puede verlo (por ejemplo, es parte de la entrega). */
+  abrirPorId = async (session, informeId) => {
+    const fila = await informes.informePorId(session, Number(informeId));
+    if (!fila || !String(fila.ruta).startsWith(`${claveEmpresa(session)}/`)) throw errorHttp(404, "El informe no existe.");
     const buffer = await leerArchivo(fila.ruta);
     if (!buffer) throw errorHttp(404, "El archivo del informe ya no está disponible.");
     return { buffer, nombre: fila.ruta.split("/").pop() };

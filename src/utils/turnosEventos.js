@@ -41,6 +41,8 @@ export const textoDeAccesoQuitado = (actorNombre, singular, id) => `${actorNombr
 export const textoDeTransferencia = (actorNombre, cantidad, numero) =>
   `${actorNombre} te transfirió ${cantidad === 1 ? "1 tarea" : `${cantidad} tareas`} (entrega N.° ${numero})`;
 
+export const textoDeRecepcion = (actorNombre, numero) => `${actorNombre} confirmó que recibió el turno (entrega N.° ${numero})`;
+
 /** Quiénes siguen «viendo» la tarea: las entradas con latido reciente. entradas: { cod: { nombre, editando, t } }. */
 export const vigentes = (entradas, ahora = Date.now(), ttl = PRESENCIA_TTL_MS) =>
   Object.entries(entradas ?? {})

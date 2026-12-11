@@ -3,7 +3,7 @@ import TurnosService from "./turnos.service.js";
 import TurnosTiempoReal from "./turnos.tiempoReal.service.js";
 import Logger from "../helpers/logger.js";
 import * as q from "../querys/turnos.avisos.query.js";
-import { destinatariosDeAviso, textoDeAccesoQuitado, textoDeCambio, textoDeCompartida, textoDePermisosCambiados, textoDeTransferencia } from "../utils/turnosEventos.js";
+import { destinatariosDeAviso, textoDeAccesoQuitado, textoDeCambio, textoDeCompartida, textoDePermisosCambiados, textoDeRecepcion, textoDeTransferencia } from "../utils/turnosEventos.js";
 
 const datos = TurnosColaboracionModel.getInstance();
 const turnos = TurnosService.getInstance();
@@ -61,6 +61,16 @@ export default class TurnosNotificaciones {
         await tiempoReal.publicar(session, { tipo: "lote", accion: "transferencia", tareas: e.tareas, por, fecha: new Date().toISOString() }, { usuarios: [dest, yo], accesoTotal: true });
         await this.#crearAvisos(session, [dest], { tipo: "transferencia", modulo: null, registroId: null, texto: textoDeTransferencia(por.nombre, e.tareas.length, e.numero), por });
       }
+    });
+
+  /** Quien recibió un turno confirmó la recepción: quien lo entregó tiene un aviso y su pantalla de entregas se actualiza. */
+  recepcion = (session, { actor, entrega }) =>
+    this.#seguro("recepcion", async () => {
+      const yo = Number(actor.usuario_cod);
+      const por = { cod: yo, nombre: nombreDe(actor) };
+      const dest = Number(entrega.entregaCod);
+      await tiempoReal.publicar(session, { tipo: "lote", accion: "recepcion", tareas: [], por, fecha: new Date().toISOString() }, { usuarios: [dest, yo], accesoTotal: true });
+      await this.#crearAvisos(session, [dest], { tipo: "recepcion", modulo: null, registroId: null, texto: textoDeRecepcion(por.nombre, entrega.numero), por });
     });
 
   /**
