@@ -259,3 +259,30 @@ export async function getOrCreateAjustesMonthFolder(client, ucpName, fecha) {
 
   return { codcarpeta: monthFolder.codigo, folderPathLogical, folderPathPhysical };
 }
+
+/**
+ * Jerarquía de las sesiones de Demanda pronóstico (raíz propia): "Demanda pronóstico" -> {YEAR} -> {MONTH}.
+ * `fecha` = YYYY-MM-DD (inicio del pronóstico). Ruta física: REPORT_DIR/demanda_pronostico/{año}/{Mes}.
+ * Retorna { codcarpeta, folderPathLogical, folderPathPhysical }
+ */
+export async function getOrCreateDemandaMonthFolder(client, fecha) {
+  const m = /^(\d{4})-(\d{2})/.exec(String(fecha ?? ""));
+  const year = m ? m[1] : String(moment().year());
+  const monthName = monthNameSpanish(m ? Number(m[2]) : moment().month() + 1);
+  const reportDirPhysicalRoot = process.env.REPORT_DIR || path.join(process.cwd(), "reportes");
+
+  const root = await findOrCreateFolder(client, "Demanda pronóstico", 0, 1);
+  const yearFolder = await findOrCreateFolder(client, year, root.codigo, 2);
+  const monthFolder = await findOrCreateFolder(client, monthName, yearFolder.codigo, 3);
+
+  const folderPathPhysical = path.join(
+    reportDirPhysicalRoot,
+    "demanda_pronostico",
+    String(yearFolder.nombre),
+    String(monthFolder.nombre),
+  );
+  ensureDirSync(folderPathPhysical);
+
+  const folderPathLogical = `~/${path.relative(process.cwd(), folderPathPhysical).split(path.sep).join("/")}`;
+  return { codcarpeta: monthFolder.codigo, folderPathLogical, folderPathPhysical };
+}

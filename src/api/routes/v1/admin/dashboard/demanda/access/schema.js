@@ -130,6 +130,20 @@ export default {
     climate_type: Joi.array().items(Joi.string()).optional(),
   }),
 
+  // POST /demanda/sesion/save
+  saveSesion: Joi.object({
+    model_id: Joi.number().integer().allow(null).optional(),
+    model_name: Joi.string().allow(null, "").max(255).optional(),
+    usuario: Joi.string().allow(null, "").max(255).optional(),
+    nombre: Joi.string().trim().min(1).max(255).required(),
+    start_date: Joi.string().allow(null, "").optional(),
+    end_date: Joi.string().allow(null, "").optional(),
+    observacion: Joi.string().allow(null, "").optional(),
+    dates: Joi.array().items(Joi.string()).min(1).required(),
+    values: Joi.array().items(Joi.number()).min(1).required(),
+    climate_type: Joi.array().items(Joi.string()).optional(),
+  }),
+
   // ─── Reentrenamiento GMR ───────────────────────────────────────────────────
   reentrenoRun: Joi.object({
     modelos: Joi.array().items(Joi.number().integer().valid(1, 2, 3, 4)).min(1).unique().optional(),

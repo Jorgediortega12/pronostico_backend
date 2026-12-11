@@ -240,4 +240,62 @@ export default class DemandaModel {
     const { rows } = await this.#db(session).query(q.getVersionValues, [versionId]);
     return rows;
   };
+
+  // ─── Sesiones permanentes ─────────────────────────────────────────────────────
+
+  #sesionTablesListas = new Set();
+
+  ensureSesionTables = async (session) => {
+    const key = `${session.host}:${session.basededatos}`;
+    if (this.#sesionTablesListas.has(key)) return;
+    await this.#db(session).query(q.ensureSesionTables);
+    this.#sesionTablesListas.add(key);
+  };
+
+  insertSesion = async (session, { nombre, modelId, userId, startDate, endDate, observacion }, dates, values, climateTypes) => {
+    await this.ensureSesionTables(session);
+    const client = this.#db(session);
+    await client.connect();
+    try {
+      await client.query("BEGIN");
+      const { rows: nextRows } = await client.query(q.getNextSesionVersion, [nombre]);
+      const version = nextRows[0].next;
+      const { rows } = await client.query(q.insertSesion, [
+        nombre, version, modelId ?? null, userId ?? null, startDate ?? null, endDate ?? null, observacion ?? null,
+      ]);
+      const id = rows[0].id;
+      for (let i = 0; i < dates.length; i++) {
+        await client.query(q.insertSesionValue, [id, dates[i], values[i], climateTypes?.[i] ?? "NORMAL"]);
+      }
+      await client.query("COMMIT");
+      return { id, version, created_at: rows[0].created_at };
+    } catch (err) {
+      await client.query("ROLLBACK");
+      throw err;
+    } finally {
+      await client.end();
+    }
+  };
+
+  setSesionArchivo = async (session, id, archivo) => {
+    await this.#db(session).query(q.setSesionArchivo, [id, archivo]);
+  };
+
+  listSesiones = async (session) => {
+    await this.ensureSesionTables(session);
+    const { rows } = await this.#db(session).query(q.listSesiones);
+    return rows;
+  };
+
+  getSesionById = async (session, id) => {
+    await this.ensureSesionTables(session);
+    const { rows } = await this.#db(session).query(q.getSesionById, [id]);
+    return rows[0] || null;
+  };
+
+  getSesionValues = async (session, id) => {
+    await this.ensureSesionTables(session);
+    const { rows } = await this.#db(session).query(q.getSesionValues, [id]);
+    return rows;
+  };
 }

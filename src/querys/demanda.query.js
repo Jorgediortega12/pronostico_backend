@@ -215,3 +215,58 @@ export const getVersionValues = `
   WHERE version_id = $1
   ORDER BY date
 `;
+// ─── Sesiones (permanentes; las versiones de arriba expiran a las 24 h) ─────────
+
+export const ensureSesionTables = `
+  CREATE TABLE IF NOT EXISTS "SphaerAI_demanda_sesiones" (
+    id SERIAL PRIMARY KEY,
+    nombre VARCHAR(255) NOT NULL,
+    version INTEGER NOT NULL,
+    model_id INTEGER,
+    user_id INTEGER,
+    start_date DATE,
+    end_date DATE,
+    observacion TEXT,
+    archivo VARCHAR(255),
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    UNIQUE (nombre, version)
+  );
+  CREATE TABLE IF NOT EXISTS "SphaerAI_demanda_sesiones_valores" (
+    id SERIAL PRIMARY KEY,
+    sesion_id INTEGER NOT NULL REFERENCES "SphaerAI_demanda_sesiones"(id) ON DELETE CASCADE,
+    date DATE NOT NULL,
+    value NUMERIC,
+    climate_type VARCHAR(20) DEFAULT 'NORMAL'
+  );
+`;
+
+export const getNextSesionVersion = `
+  SELECT COALESCE(MAX(version), 0) + 1 AS next FROM "SphaerAI_demanda_sesiones" WHERE lower(nombre) = lower($1)
+`;
+
+export const insertSesion = `
+  INSERT INTO "SphaerAI_demanda_sesiones" (nombre, version, model_id, user_id, start_date, end_date, observacion)
+  VALUES ($1, $2, $3, $4, $5, $6, $7)
+  RETURNING id, version, created_at
+`;
+
+export const insertSesionValue = `
+  INSERT INTO "SphaerAI_demanda_sesiones_valores" (sesion_id, date, value, climate_type) VALUES ($1, $2, $3, $4)
+`;
+
+export const setSesionArchivo = `UPDATE "SphaerAI_demanda_sesiones" SET archivo = $2 WHERE id = $1`;
+
+export const listSesiones = `
+  SELECT id, nombre, version, model_id, user_id, start_date, end_date, observacion, archivo, created_at
+  FROM "SphaerAI_demanda_sesiones"
+  ORDER BY created_at DESC, id DESC
+`;
+
+export const getSesionById = `
+  SELECT id, nombre, version, model_id, user_id, start_date, end_date, observacion, archivo, created_at
+  FROM "SphaerAI_demanda_sesiones" WHERE id = $1
+`;
+
+export const getSesionValues = `
+  SELECT date, value, climate_type FROM "SphaerAI_demanda_sesiones_valores" WHERE sesion_id = $1 ORDER BY date
+`;
