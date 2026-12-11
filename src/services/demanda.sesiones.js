@@ -37,6 +37,20 @@ export async function guardarExcelEnDescargas(user, libro, archivo, fechaInicio,
   }
 }
 
+/**
+ * Demanda real mensual anterior al primer mes de una sesión/versión, con la forma que usa la tabla y la gráfica del frontend
+ * (igual que retrieveModelValues). Sin esto, al cargar una sesión guardada la curva de demanda real desaparece.
+ */
+export async function historicoParaTabla(model, session, primeraFecha) {
+  const d = new Date(`${String(primeraFecha ?? "").slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return { date_values_for_table: [], demand_values_for_table: [] };
+  const filas = await model.getMonthlyDemandBeforeDate(session, d.getUTCFullYear(), d.getUTCMonth() + 1);
+  return {
+    date_values_for_table: filas.map((r) => `${r.year}-${String(r.month).padStart(2, "0")}-01`),
+    demand_values_for_table: filas.map((r) => parseFloat(r.value)),
+  };
+}
+
 export function crearServicioSesiones({ model, guardarExcel = guardarExcelEnDescargas } = {}) {
   /**
    * Guarda la sesión (valores del pronóstico) y, aparte, su Excel en Descargas.
@@ -73,13 +87,15 @@ export function crearServicioSesiones({ model, guardarExcel = guardarExcelEnDesc
           fin: body.end_date,
           usuario: body.usuario,
           creado: guardada.created_at ? new Date(guardada.created_at).toISOString() : new Date().toISOString(),
-          observacion: body.observacion,
+          // La observación del frontend guarda el crecimiento % en JSON (para restaurar la gráfica): no es texto para el Excel.
+          observacion: /^\s*[\[{]/.test(body.observacion ?? "") ? undefined : body.observacion,
         },
         filas,
         historico,
       );
       const archivo = nombreArchivoSesion({ nombre, version: guardada.version });
-      const { ruta } = await guardarExcel(user, libro, archivo, inicio);
+      // La carpeta en Descargas sigue al primer mes pronosticado (el rango del usuario puede empezar el 31 del mes anterior).
+      const { ruta } = await guardarExcel(user, libro, archivo, dates[0]);
       await model.setSesionArchivo(session, guardada.id, archivo);
       descarga = { ok: true, archivo, ruta };
     } catch (err) {
@@ -110,6 +126,7 @@ export function crearServicioSesiones({ model, guardarExcel = guardarExcelEnDesc
     if (!s) throw new SesionError("La sesión especificada no existe.", 404);
     const filas = await model.getSesionValues(session, id);
     const modelo = s.model_id ? await model.getUserModelById(session, s.model_id) : null;
+    const historico = await historicoParaTabla(model, session, fechaIso(filas[0]?.date));
     return {
       id: s.id,
       nombre: s.nombre,
@@ -122,6 +139,7 @@ export function crearServicioSesiones({ model, guardarExcel = guardarExcelEnDesc
       dates: filas.map((r) => fechaIso(r.date)),
       values: filas.map((r) => parseFloat(r.value)),
       climate_type: filas.map((r) => r.climate_type),
+      ...historico,
     };
   }
 

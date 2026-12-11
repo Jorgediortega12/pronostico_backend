@@ -98,9 +98,11 @@ test("cargar: devuelve valores y 404 si no existe", async () => {
   const model = modeloFalso({
     getSesionById: async (_s, id) => (id === 1 ? { id: 1, nombre: "S", version: 2, model_id: null, start_date: "2026-01-01", end_date: "2026-02-28", observacion: null } : null),
     getSesionValues: async () => [{ date: "2026-01-01", value: "5", climate_type: "NORMAL" }],
+    getMonthlyDemandBeforeDate: async (_s, anio, mes) => (anio === 2026 && mes === 1 ? [{ year: 2025, month: 12, value: "200" }] : []),
   });
   const svc = crearServicioSesiones({ model });
   const s = await svc.cargar(user.session, 1);
   assert.deepEqual([s.dates, s.values, s.start_date], [["2026-01-01"], [5], "2026-01-01"]);
+  assert.deepEqual([s.date_values_for_table, s.demand_values_for_table], [["2025-12-01"], [200]], "trae la demanda real previa");
   await assert.rejects(() => svc.cargar(user.session, 2), (e) => e.status === 404);
 });
