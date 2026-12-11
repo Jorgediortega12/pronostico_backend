@@ -15,7 +15,8 @@ export const cargarDatosSesionesFactores = `
 export const cargarArchivoVrSesiones = `
   SELECT 
     s.codigo, 
-    CONCAT_WS('', s.nombre, ' v', s.version) AS nombre 
+    CONCAT_WS('', s.nombre, ' v', s.version) AS nombre,
+    s.origen
   FROM archivos a 
   INNER JOIN sesiones s 
     ON s.nombrearchivo = a.nombrearchivo 
@@ -23,7 +24,26 @@ export const cargarArchivoVrSesiones = `
   GROUP BY 
     s.codigo, 
     s.nombre, 
-    s.version 
+    s.version,
+    s.origen
+  ORDER BY 
+    s.nombre, 
+    s.version ASC
+`;
+// Igual que la anterior para bases donde no se pudo agregar la columna `origen` (ver origenPronostico.js).
+export const cargarArchivoVrSesionesSinOrigen = `
+  SELECT 
+    s.codigo, 
+    CONCAT_WS('', s.nombre, ' v', s.version) AS nombre,
+    NULL AS origen
+  FROM archivos a 
+  INNER JOIN sesiones s 
+    ON s.nombrearchivo = a.nombrearchivo 
+  WHERE a.codcarpeta = $1
+  GROUP BY 
+    s.codigo, 
+    s.nombre, 
+    s.version
   ORDER BY 
     s.nombre, 
     s.version ASC
@@ -32,7 +52,19 @@ export const cargarArchivoVrSesiones = `
 export const cargarVrPreviews = `
   SELECT 
     p.codigo, 
-    CONCAT_WS('', p.nombre, ' v', p.version) AS nombre
+    CONCAT_WS('', p.nombre, ' v', p.version) AS nombre,
+    p.origen
+  FROM previews p
+  ORDER BY 
+    p.fecha DESC
+  LIMIT 4;
+`;
+
+export const cargarVrPreviewsSinOrigen = `
+  SELECT 
+    p.codigo, 
+    CONCAT_WS('', p.nombre, ' v', p.version) AS nombre,
+    NULL AS origen
   FROM previews p
   ORDER BY 
     p.fecha DESC

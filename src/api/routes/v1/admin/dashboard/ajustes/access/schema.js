@@ -6,6 +6,7 @@ import {
   MAX_DIAS_REALES,
   SEMANAS_RETRO,
 } from "../../../../../../../services/ajustes.whitelist.js";
+import { DESTINOS } from "../../../../../../../utils/ajustesEnvio.js";
 
 // Whitelist estricta (defensa en profundidad antes de EPM): Joi rechaza toda clave no listada
 // (por defecto Joi.object().keys() es .unknown(false)) y valida tipo y rango. Los rangos replican
@@ -194,6 +195,9 @@ export default {
     motivo: Joi.string().max(2000).allow(null, ""),
     excepciones_justificadas: Joi.array().items(Joi.string().max(80)).max(50).allow(null),
     ...descartados,
+  }),
+  enviarAPronosticos: Joi.object({
+    destino: Joi.string().valid(...DESTINOS).required(),
   }),
   analogos: Joi.object({
     ucp: ucp().required(),

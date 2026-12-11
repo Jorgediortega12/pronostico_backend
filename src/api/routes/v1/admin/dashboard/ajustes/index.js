@@ -32,6 +32,12 @@ export function crearRouterAjustes() {
     controllers.patchPaso,
   );
   router.post("/corridas/:id/aprobar", validar(schema.corridaParams, P), validar(schema.aprobar), controllers.aprobar);
+  router.post(
+    "/corridas/:id/enviar-a-pronosticos",
+    validar(schema.corridaParams, P),
+    validar(schema.enviarAPronosticos),
+    controllers.enviarAPronosticos,
+  );
 
   return router;
 }

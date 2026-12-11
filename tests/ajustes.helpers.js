@@ -36,13 +36,14 @@ export const modeloFalso = (extra = {}) => ({
 });
 
 /** Levanta la app con un servicio inyectado. Devuelve { url, cerrar, llamadas }. */
-export async function levantar({ epm = epmFalso(), model = modeloFalso(), env = {}, user, hoy, guardarEnDescargas = async () => ({ archivo: "x.xlsx", ruta: "~/x.xlsx" }) } = {}) {
+export async function levantar({ epm = epmFalso(), model = modeloFalso(), env = {}, user, hoy, guardarEnDescargas = async () => ({ archivo: "x.xlsx", ruta: "~/x.xlsx" }), guardarEnPronosticos } = {}) {
   const servicio = crearServicioAjustes({
     fetch: epm.fetch,
     model,
     conectar: () => ({}),
     hoy,
     guardarEnDescargas,
+    ...(guardarEnPronosticos ? { guardarEnPronosticos } : {}),
     env: { EPM_AJUSTES_URL: "http://epm.test:8001", AJUSTES_SERVICE_TOKEN: "tok-servicio", ...env },
   });
   fijarServicioAjustes(servicio);
