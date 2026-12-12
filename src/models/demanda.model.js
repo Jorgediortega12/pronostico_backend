@@ -252,7 +252,7 @@ export default class DemandaModel {
     this.#sesionTablesListas.add(key);
   };
 
-  insertSesion = async (session, { nombre, modelId, userId, startDate, endDate, observacion }, dates, values, climateTypes) => {
+  insertSesion = async (session, { nombre, modelId, userId, startDate, endDate, observacion, datos }, dates, values, climateTypes) => {
     await this.ensureSesionTables(session);
     const client = this.#db(session);
     await client.connect();
@@ -262,6 +262,7 @@ export default class DemandaModel {
       const version = nextRows[0].next;
       const { rows } = await client.query(q.insertSesion, [
         nombre, version, modelId ?? null, userId ?? null, startDate ?? null, endDate ?? null, observacion ?? null,
+        datos ? JSON.stringify(datos) : null,
       ]);
       const id = rows[0].id;
       for (let i = 0; i < dates.length; i++) {

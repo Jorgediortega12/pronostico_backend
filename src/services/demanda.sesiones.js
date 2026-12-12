@@ -66,7 +66,7 @@ export function crearServicioSesiones({ model, guardarExcel = guardarExcelEnDesc
     const dates = body.dates.map(normalizarFecha);
     const guardada = await model.insertSesion(
       session,
-      { nombre, modelId: body.model_id, userId, startDate: body.start_date, endDate: body.end_date, observacion: body.observacion },
+      { nombre, modelId: body.model_id, userId, startDate: body.start_date, endDate: body.end_date, observacion: body.observacion, datos: body.datos },
       dates,
       body.values,
       body.climate_type,
@@ -134,6 +134,8 @@ export function crearServicioSesiones({ model, guardarExcel = guardarExcelEnDesc
       model_id: s.model_id,
       model_name: modelo?.model_name ?? null,
       observacion: s.observacion,
+      // Lo que mostraba la pantalla al guardar (gráfica con real y pronóstico): se restaura tal cual.
+      datos: s.datos ?? null,
       start_date: fechaIso(s.start_date) ?? fechaIso(modelo?.start_date),
       end_date: fechaIso(s.end_date) ?? fechaIso(modelo?.end_date),
       dates: filas.map((r) => fechaIso(r.date)),

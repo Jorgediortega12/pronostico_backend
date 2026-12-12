@@ -80,6 +80,14 @@ test("guardar: crea la sesión, normaliza fechas y registra el Excel", async () 
   assert.deepEqual(model.llamadas.archivo, [[11, "DP_Mi_sesion_v3.xlsx"]]);
 });
 
+test("guardar: la instantánea de la pantalla llega al modelo", async () => {
+  const model = modeloFalso();
+  const svc = crearServicioSesiones({ model, guardarExcel: async () => ({ ruta: "x" }) });
+  const datos = { chart: [{ name: "2025-12-01", real: 734.8 }], crec: [] };
+  await svc.guardar(user, { ...body(), datos });
+  assert.deepEqual(model.llamadas.insert[0].datos.datos, datos);
+});
+
 test("guardar: si falla el Excel, la sesión queda guardada y se informa", async () => {
   const svc = crearServicioSesiones({ model: modeloFalso(), guardarExcel: async () => { throw new Error("disco lleno /secreto"); } });
   const r = await svc.guardar(user, body());
@@ -104,5 +112,6 @@ test("cargar: devuelve valores y 404 si no existe", async () => {
   const s = await svc.cargar(user.session, 1);
   assert.deepEqual([s.dates, s.values, s.start_date], [["2026-01-01"], [5], "2026-01-01"]);
   assert.deepEqual([s.date_values_for_table, s.demand_values_for_table], [["2025-12-01"], [200]], "trae la demanda real previa");
+  assert.equal(s.datos, null);
   await assert.rejects(() => svc.cargar(user.session, 2), (e) => e.status === 404);
 });

@@ -231,6 +231,7 @@ export const ensureSesionTables = `
     created_at TIMESTAMP NOT NULL DEFAULT NOW(),
     UNIQUE (nombre, version)
   );
+  ALTER TABLE "SphaerAI_demanda_sesiones" ADD COLUMN IF NOT EXISTS datos JSONB;
   CREATE TABLE IF NOT EXISTS "SphaerAI_demanda_sesiones_valores" (
     id SERIAL PRIMARY KEY,
     sesion_id INTEGER NOT NULL REFERENCES "SphaerAI_demanda_sesiones"(id) ON DELETE CASCADE,
@@ -245,8 +246,8 @@ export const getNextSesionVersion = `
 `;
 
 export const insertSesion = `
-  INSERT INTO "SphaerAI_demanda_sesiones" (nombre, version, model_id, user_id, start_date, end_date, observacion)
-  VALUES ($1, $2, $3, $4, $5, $6, $7)
+  INSERT INTO "SphaerAI_demanda_sesiones" (nombre, version, model_id, user_id, start_date, end_date, observacion, datos)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
   RETURNING id, version, created_at
 `;
 
@@ -263,7 +264,7 @@ export const listSesiones = `
 `;
 
 export const getSesionById = `
-  SELECT id, nombre, version, model_id, user_id, start_date, end_date, observacion, archivo, created_at
+  SELECT id, nombre, version, model_id, user_id, start_date, end_date, observacion, archivo, datos, created_at
   FROM "SphaerAI_demanda_sesiones" WHERE id = $1
 `;
 

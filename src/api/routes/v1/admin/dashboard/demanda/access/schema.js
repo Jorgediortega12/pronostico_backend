@@ -142,6 +142,11 @@ export default {
     dates: Joi.array().items(Joi.string()).min(1).required(),
     values: Joi.array().items(Joi.number()).min(1).required(),
     climate_type: Joi.array().items(Joi.string()).optional(),
+    // Instantánea de la pantalla (gráfica con real y pronóstico, crecimiento %): se devuelve igual al cargar.
+    datos: Joi.object({
+      chart: Joi.array().items(Joi.object({ name: Joi.string(), real: Joi.number(), prediccion: Joi.number() })).max(1200).optional(),
+      crec: Joi.array().max(1200).optional(),
+    }).optional(),
   }),
 
   // ─── Reentrenamiento GMR ───────────────────────────────────────────────────
