@@ -1,3 +1,5 @@
+import DemandaModel from "../../../../../../../models/demanda.model.js";
+import { crearServicioSesiones, SesionError } from "../../../../../../../services/demanda.sesiones.js";
 import DemandaService from "../../../../../../../services/demanda.service.js";
 import Logger from "../../../../../../../helpers/logger.js";
 import {
@@ -305,6 +307,46 @@ export const loadVersion = async (req, res) => {
     return InternalError(res);
   }
 };
+// ─── Sesiones permanentes (con su Excel en Descargas) ──────────────────────────
+
+const sesiones = crearServicioSesiones({ model: DemandaModel.getInstance() });
+
+const respuestaSesion = (res, err) => {
+  if (err instanceof SesionError) return responseError(200, err.message, err.status, res);
+  Logger.error(err);
+  return InternalError(res);
+};
+
+export const saveSesion = async (req, res) => {
+  try {
+    if (req.user.userId == null) {
+      return responseError(200, "Sesión sin identificador de usuario. Vuelva a iniciar sesión.", 401, res);
+    }
+    const result = await sesiones.guardar(req.user, req.body);
+    return SuccessResponse(res, result, result.message);
+  } catch (err) {
+    return respuestaSesion(res, err);
+  }
+};
+
+export const listSesiones = async (req, res) => {
+  try {
+    return SuccessResponse(res, await sesiones.listar(req.user.session), "Sesiones obtenidas correctamente");
+  } catch (err) {
+    return respuestaSesion(res, err);
+  }
+};
+
+export const loadSesion = async (req, res) => {
+  try {
+    const id = parseInt(req.params.sesion_id, 10);
+    if (!Number.isInteger(id)) return responseError(200, "Sesión inválida.", 400, res);
+    return SuccessResponse(res, await sesiones.cargar(req.user.session, id), "Sesión cargada correctamente");
+  } catch (err) {
+    return respuestaSesion(res, err);
+  }
+};
+
 // ─── Reentrenamiento GMR ─────────────────────────────────────────────────────
 
 const ML_PASSTHROUGH = new Set([400, 404, 409]);

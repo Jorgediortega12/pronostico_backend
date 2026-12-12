@@ -48,6 +48,11 @@ export default function () {
   router.get("/version/list/:session_id", controllers.listVersions);
   router.get("/version/load/:version_id", controllers.loadVersion);
 
+  // ─── Sesiones permanentes (+ Excel en Descargas) ──────────────────────────────
+  router.post("/sesion/save", validator(schema.saveSesion), controllers.saveSesion);
+  router.get("/sesion/list", controllers.listSesiones);
+  router.get("/sesion/load/:sesion_id", controllers.loadSesion);
+
   // ─── Reentrenamiento GMR (proxy ML /v1/retrain/*) ────────────────────────────
   router.get("/reentrenamiento/status", controllers.reentrenoStatus);
   router.post("/reentrenamiento/check", controllers.reentrenoCheck);

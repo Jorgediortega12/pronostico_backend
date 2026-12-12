@@ -1,4 +1,5 @@
 import DemandaModel from "../models/demanda.model.js";
+import { historicoParaTabla } from "./demanda.sesiones.js";
 import GmrReentrenoModel from "../models/gmr_reentreno.model.js";
 import { ESTADOS_FINALES, mensajeDeMl } from "../utils/gmrReentreno.js";
 import Logger from "../helpers/logger.js";
@@ -673,6 +674,7 @@ export default class DemandaService {
           : null,
       created_at: version.created_at,
       ...this.#formatValores(rows),
+      ...(await historicoParaTabla(this.#model, session, rows[0]?.date ? new Date(rows[0].date).toISOString() : null)),
     };
   };
 

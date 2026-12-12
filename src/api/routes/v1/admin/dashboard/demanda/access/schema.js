@@ -130,6 +130,25 @@ export default {
     climate_type: Joi.array().items(Joi.string()).optional(),
   }),
 
+  // POST /demanda/sesion/save
+  saveSesion: Joi.object({
+    model_id: Joi.number().integer().allow(null).optional(),
+    model_name: Joi.string().allow(null, "").max(255).optional(),
+    usuario: Joi.string().allow(null, "").max(255).optional(),
+    nombre: Joi.string().trim().min(1).max(255).required(),
+    start_date: Joi.string().allow(null, "").optional(),
+    end_date: Joi.string().allow(null, "").optional(),
+    observacion: Joi.string().allow(null, "").optional(),
+    dates: Joi.array().items(Joi.string()).min(1).required(),
+    values: Joi.array().items(Joi.number()).min(1).required(),
+    climate_type: Joi.array().items(Joi.string()).optional(),
+    // Instantánea de la pantalla (gráfica con real y pronóstico, crecimiento %): se devuelve igual al cargar.
+    datos: Joi.object({
+      chart: Joi.array().items(Joi.object({ name: Joi.string(), real: Joi.number(), prediccion: Joi.number() })).max(1200).optional(),
+      crec: Joi.array().max(1200).optional(),
+    }).optional(),
+  }),
+
   // ─── Reentrenamiento GMR ───────────────────────────────────────────────────
   reentrenoRun: Joi.object({
     modelos: Joi.array().items(Joi.number().integer().valid(1, 2, 3, 4)).min(1).unique().optional(),
