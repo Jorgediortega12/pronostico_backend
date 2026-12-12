@@ -115,6 +115,8 @@ export function crearServicioSesiones({ model, guardarExcel = guardarExcelEnDesc
       model_id: s.model_id,
       start_date: fechaIso(s.start_date),
       end_date: fechaIso(s.end_date),
+      // Primer mes pronosticado: define el año y el mes bajo los que se agrupa la sesión (igual que su carpeta en Descargas).
+      primer_mes: fechaIso(s.primer_mes),
       observacion: s.observacion,
       archivo: s.archivo,
       created_at: s.created_at,

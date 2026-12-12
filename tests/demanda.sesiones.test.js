@@ -102,6 +102,12 @@ test("guardar: valida nombre, valores y modelo", async () => {
   await assert.rejects(() => svc.guardar(user, body()), /modelo/);
 });
 
+test("listar: incluye el primer mes pronosticado", async () => {
+  const svc = crearServicioSesiones({ model: modeloFalso({ listSesiones: async () => [{ id: 1, nombre: "S", version: 1, start_date: "2025-12-31", end_date: "2026-12-31", primer_mes: "2026-01-01", created_at: "x" }] }) });
+  const [s] = await svc.listar(user.session);
+  assert.equal(s.primer_mes, "2026-01-01");
+});
+
 test("cargar: devuelve valores y 404 si no existe", async () => {
   const model = modeloFalso({
     getSesionById: async (_s, id) => (id === 1 ? { id: 1, nombre: "S", version: 2, model_id: null, start_date: "2026-01-01", end_date: "2026-02-28", observacion: null } : null),

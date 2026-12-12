@@ -258,9 +258,10 @@ export const insertSesionValue = `
 export const setSesionArchivo = `UPDATE "SphaerAI_demanda_sesiones" SET archivo = $2 WHERE id = $1`;
 
 export const listSesiones = `
-  SELECT id, nombre, version, model_id, user_id, start_date, end_date, observacion, archivo, created_at
-  FROM "SphaerAI_demanda_sesiones"
-  ORDER BY created_at DESC, id DESC
+  SELECT s.id, s.nombre, s.version, s.model_id, s.user_id, s.start_date, s.end_date, s.observacion, s.archivo, s.created_at,
+         (SELECT MIN(v.date) FROM "SphaerAI_demanda_sesiones_valores" v WHERE v.sesion_id = s.id) AS primer_mes
+  FROM "SphaerAI_demanda_sesiones" s
+  ORDER BY s.created_at DESC, s.id DESC
 `;
 
 export const getSesionById = `
