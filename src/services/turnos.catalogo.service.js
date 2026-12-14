@@ -3,6 +3,7 @@ import TurnosService from "./turnos.service.js";
 import TurnosModel from "../models/turnos.model.js";
 import TurnosAdminModel from "../models/turnos.admin.model.js";
 import * as q from "../querys/turnos.catalogo.query.js";
+import { NOMBRE_PLANTILLA, construirPlantilla } from "../utils/turnosCatalogoPlantilla.js";
 import { analizarCatalogo, hojasDeLibro, normalizar } from "../utils/turnosCatalogoExcel.js";
 
 const turnos = TurnosService.getInstance();
@@ -55,6 +56,12 @@ export default class TurnosCatalogoService {
       },
       { resumen: { subestaciones: 0, circuitos: 0, lineas: 0, transformadores: 0 }, subestaciones: [] },
     );
+  };
+
+  /** La plantilla en blanco del Excel de importación, con una fila de ejemplo (quien puede ver la Configuración puede bajarla). */
+  plantilla = async (session, usuarioCod) => {
+    await turnos.exigirPermiso(session, usuarioCod, "admin.ver");
+    return { buffer: await construirPlantilla(), nombre: NOMBRE_PLANTILLA };
   };
 
   /** Circuitos, líneas y transformadores de una subestación (para el detalle en Configuración). */
