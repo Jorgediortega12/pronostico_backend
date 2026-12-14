@@ -189,6 +189,11 @@ export default class TurnosRegistrosService {
     const usados = [...new Set(definiciones.flatMap((m) => m.campos.filter((c) => c.tipo === "catalogo").map((c) => c.catalogo)))];
     const catalogos = {};
     for (const clave of usados) catalogos[clave] = await registros.catalogo(session, clave);
+    // Las regiones dicen en qué secciones se ofrecen (sin secciones: en todas); el formulario filtra por la zona del turno.
+    if (catalogos.ciudad_evento) {
+      const ligas = await registros.regionesSecciones(session);
+      catalogos.ciudad_evento = catalogos.ciudad_evento.map((r) => ({ ...r, secciones: ligas.filter((l) => Number(l.region_id) === Number(r.id)).map((l) => Number(l.seccion_id)) }));
+    }
     return { modulos: definiciones.map(definicionPublica), catalogos };
   };
 

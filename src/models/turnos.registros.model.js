@@ -55,6 +55,16 @@ export default class TurnosRegistrosModel {
 
   catalogo = async (session, clave) => (await createConectionPG(session).query(q.catalogo(clave))).rows;
 
+  /** [{ region_id, seccion_id }]: dónde se ofrece cada región. Sin la tabla (nadie la configuró) = vacío. */
+  regionesSecciones = async (session) => {
+    try {
+      return (await createConectionPG(session).query(q.regionesSecciones)).rows;
+    } catch (err) {
+      if (err?.code === "42P01") return [];
+      throw err;
+    }
+  };
+
   misTareas = async (session, modulo, zonaId, usuarioCod, opciones = {}) => {
     const { sql, params } = q.misTareas(modulo, zonaId, usuarioCod, opciones);
     return (await createConectionPG(session).query(sql, params)).rows;

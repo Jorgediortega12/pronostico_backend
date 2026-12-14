@@ -4,6 +4,7 @@ import TurnosEntregasService from "../../../../../../../services/turnos.entregas
 import TurnosConsultasService from "../../../../../../../services/turnos.consultas.service.js";
 import TurnosInformeService from "../../../../../../../services/turnos.informe.service.js";
 import TurnosPerfilService from "../../../../../../../services/turnos.perfil.service.js";
+import TurnosCatalogoService from "../../../../../../../services/turnos.catalogo.service.js";
 import TurnosAdminService from "../../../../../../../services/turnos.admin.service.js";
 import TurnosPermisosService from "../../../../../../../services/turnos.permisos.service.js";
 import TurnosColaboracionService from "../../../../../../../services/turnos.colaboracion.service.js";
@@ -338,6 +339,7 @@ export const quitarFirma = async (req, res) => {
 
 // ── Administración COR ─────────────────────────────────────────────────────────────────────────────────────────────────
 const administracion = TurnosAdminService.getInstance();
+const catalogo = TurnosCatalogoService.getInstance();
 
 /** Una operación de administración: ejecuta fn(session, usuario, req) y responde con la configuración actualizada. */
 const admin = (nombre, mensaje, fn) => async (req, res) => {
@@ -426,3 +428,24 @@ export const avisosListar = colabora("avisos", "Notificaciones", (s, u) => notif
 export const avisosLeidos = colabora("avisosLeidos", "Notificaciones marcadas como leídas", (s, u, r) => notificaciones.marcarLeidos(s, u, r.body?.ids));
 export const presenciaFijar = colabora("presencia", "Presencia", (s, u, r) => colaboracion.presencia(s, u, r.params.modulo, r.params.id, r.body));
 export const presenciaSalir = colabora("presenciaSalir", "Presencia", (s, u, r) => colaboracion.presenciaSalir(s, u, r.params.modulo, r.params.id));
+
+// ── Catálogo de activos (subestaciones, circuitos, líneas y transformadores) ───────────────────────────────────────────────
+/** Opciones para los formularios de registros. */
+export const catalogoSubestaciones = async (req, res) => {
+  try {
+    return SuccessResponse(res, { valores: await catalogo.subestaciones(req.user.session, usuario(req), req.query) }, "Subestaciones del catálogo");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.catalogo.subestaciones");
+  }
+};
+export const catalogoElementos = async (req, res) => {
+  try {
+    return SuccessResponse(res, { valores: await catalogo.elementos(req.user.session, usuario(req), req.query) }, "Activos del catálogo");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.catalogo.elementos");
+  }
+};
+export const adminCatalogo = admin("catalogo", "Catálogo de activos", (s, u, r) => catalogo.admin(s, u, r.query));
+export const adminCatalogoActivos = admin("catalogoActivos", "Activos de la subestación", (s, u, r) => catalogo.activos(s, u, r.params.id));
+export const adminCatalogoImportar = admin("catalogoImportar", "Catálogo importado", (s, u, r) => catalogo.importar(s, u, r.file?.buffer, { empresa: r.body?.empresa }));
+export const adminCatalogoEstado = admin("catalogoEstado", "Subestación actualizada", (s, u, r) => catalogo.subestacionEstado(s, u, r.params.id, r.body?.estado));

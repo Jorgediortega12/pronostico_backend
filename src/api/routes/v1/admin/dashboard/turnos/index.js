@@ -4,6 +4,7 @@ import validator from "../../../../../middleware/validator.js";
 import schema from "./access/schema.js";
 import * as controllers from "./access/index.js";
 import { uploadFirma } from "../../../../../../middleware/uploadFirma.js";
+import { uploadCatalogoExcel, MAX_CATALOGO_BYTES } from "../../../../../../middleware/uploadCatalogoExcel.js";
 import { responseError } from "../../../../../../helpers/api.response.js";
 
 const router = Router();
@@ -113,5 +114,21 @@ export default function () {
   router.get("/admin/permisos", controllers.adminPermisosListar);
   router.put("/admin/permisos", controllers.adminPermisosGuardar);
   router.post("/admin/permisos/restablecer", controllers.adminPermisosRestablecer);
+  // Catálogo de activos: lo que ofrecen los formularios y su administración (importar el Excel, ver y activar/desactivar subestaciones).
+  router.get("/catalogo/subestaciones", controllers.catalogoSubestaciones);
+  router.get("/catalogo/elementos", controllers.catalogoElementos);
+  router.get("/admin/catalogo", controllers.adminCatalogo);
+  router.get("/admin/catalogo/subestaciones/:id/activos", controllers.adminCatalogoActivos);
+  router.put("/admin/catalogo/subestaciones/:id/estado", controllers.adminCatalogoEstado);
+  router.post(
+    "/admin/catalogo/importar",
+    (req, res, next) =>
+      uploadCatalogoExcel.single("archivo")(req, res, (err) => {
+        if (!err) return next();
+        const mensaje = err.code === "LIMIT_FILE_SIZE" ? `El archivo pesa más de ${MAX_CATALOGO_BYTES / 1024 / 1024} MB.` : err.code === "TIPO" ? "El catálogo debe ser un archivo Excel .xlsx." : "No se pudo leer el archivo del catálogo.";
+        return responseError(200, mensaje, 400, res);
+      }),
+    controllers.adminCatalogoImportar,
+  );
   return router;
 }

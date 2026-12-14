@@ -34,6 +34,23 @@ con su nombre, fecha, hora y firma (la de su perfil; sin firma guardada igual se
 lo que se dibujó, para rehacerlo sin volver a consultar las tareas. Solo quien entregó descarga el informe firmado (desde Entregas → Enviadas): quien recibe confirma, no lo descarga.
 Prueba: `node scripts/entrega_turnos/probar_recepcion.mjs` (base de pruebas con zona, sección, turno «TARDE» y al menos 2 jefes de turno y un operador).
 
+### Catálogo de activos y carga inicial de una empresa (nuevo)
+
+`14_catalogo_activos.sql` (después de `01_crear_tablas.sql`): tablas `SphaerAI_turnos_subestacion` (cada una en una sección = sector eléctrico) y `SphaerAI_turnos_activo`
+(circuitos, líneas y transformadores de la subestación). Idempotente y **opcional a mano**: el backend crea las tablas la primera vez que se importa.
+Se llena desde **Configuración → Catálogo de activos** (sube el Excel «Catálogo de activos»; crea las zonas y secciones que falten; se puede repetir sin duplicar).
+Los formularios de registros lo ofrecen como ayuda: subestación (primero las de la sección del turno), y circuito/línea o elemento de la subestación escrita. Se sigue pudiendo
+escribir otro valor. Qué campos lo usan: la propiedad `activo` en `src/utils/turnosModulos.js`.
+Prueba: `CATALOGO_XLSX=/ruta/Catalogo.xlsx node scripts/entrega_turnos/probar_catalogo.mjs` (base de pruebas).
+
+`15_regiones_secciones.sql`: secciones donde se ofrece cada región (tabla `SphaerAI_turnos_region_seccion`, también opcional a mano). Se configura en Configuración → Regiones; al importar el catálogo se ligan
+solas las regiones cuyo nombre es el departamento de las subestaciones de cada sección (revisa el resultado: p. ej. una subestación de Sucre dentro de Córdoba Sur liga SUCRE a esa sección).
+Mientras ninguna región esté ligada se ofrecen todas; desde que alguna se liga, cada región solo se ofrece en las zonas de sus secciones.
+
+`cargar_afinia.mjs` deja una empresa lista desde cero con dos Excel (lista de personal del Centro de Control y catálogo de activos): `--limpiar` borra lo operativo de turnos y las personas
+con rol de turnos que no son Responsable COR; crea un rol y un perfil por cargo; crea a cada persona (usuario = cédula, contraseña inicial = cédula); e importa el catálogo.
+Sin `--aplicar` solo muestra lo que haría. Los Excel no se guardan en el repositorio (traen cédulas y correos). Haz una copia de la base antes de usar `--limpiar`.
+
 ### Avisos y tiempo real (nuevo)
 
 `09_avisos.sql` (después de `08_colaboracion.sql`): tabla de notificaciones (avisos). Sin ejecutarlo, todo funciona igual pero no se guardan las notificaciones (los eventos en vivo sí llegan).

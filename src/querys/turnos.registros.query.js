@@ -304,6 +304,8 @@ export const anular = (m) => `UPDATE ${m.tabla} SET estado = -1 WHERE id = $1 AN
 /** Opciones de un catálogo para los selectores del formulario y de los filtros. */
 export const catalogo = (clave) => `SELECT id, ${CATALOGOS[clave].etiqueta} AS nombre FROM ${CATALOGOS[clave].tabla} ORDER BY id`;
 
+export const regionesSecciones = `SELECT region_id, seccion_id FROM "SphaerAI_turnos_region_seccion"`;
+
 /** Secciones activas (zona incluida), para las selecciones "de secciones". */
 export const secciones = () => `SELECT id, nombre FROM "SphaerAI_turnos_seccion" WHERE estado = 1 ORDER BY id`;
 

@@ -130,21 +130,46 @@ export default class TurnosAdminService {
     });
 
   // ── Regiones ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+  /**
+   * Las secciones de una región (body.secciones: ids). Sin secciones, la región se ofrece en todas. undefined = no tocar las que ya tiene.
+   * Devuelve los ids ya validados (existen y están activas) o null si no se pidió cambiarlas.
+   */
+  #seccionesDeRegion = async (con, body) => {
+    if (body.secciones === undefined) return null;
+    if (!Array.isArray(body.secciones)) throw errorHttp(400, "Las secciones de la región deben ser una lista.");
+    const ids = [...new Set(body.secciones.map(entero))];
+    const validas = new Set((await datos.filas(con, q.secciones)).filter((s) => s.estado === 1).map((s) => s.id));
+    if (ids.some((i) => !validas.has(i))) throw errorHttp(400, "Alguna sección elegida no existe o está inactiva.");
+    return ids;
+  };
+
+  #guardarSeccionesDeRegion = async (con, regionId, ids) => {
+    if (ids === null) return;
+    await datos.ejecutar(con, q.borrarSeccionesDeRegion, [regionId]);
+    for (const seccion of ids) await datos.ejecutar(con, q.ligarRegionSeccion, [regionId, seccion]);
+  };
+
   regionCrear = (session, usuarioCod, body = {}) =>
     this.#editar(session, usuarioCod, async (con, yo) => {
       const nombre = this.#nombre(body.nombre, "El nombre de la región");
       await this.#sinRepetir(con, q.regiones, nombre, "Ya existe una región con ese nombre.");
+      await datos.ejecutar(con, q.asegurarRegionSeccion);
+      const secciones = await this.#seccionesDeRegion(con, body);
       const { id } = await datos.una(con, q.insertarRegion, [nombre]);
-      await this.#auditar(con, yo, "admin_region_crear", id, { nombre });
+      await this.#guardarSeccionesDeRegion(con, id, secciones);
+      await this.#auditar(con, yo, "admin_region_crear", id, { nombre, secciones: secciones ?? [] });
     });
 
   regionEditar = (session, usuarioCod, id, body = {}) =>
     this.#editar(session, usuarioCod, async (con, yo) => {
       const antes = await this.#existe(con, q.regionPorId, id, "La región no existe.");
-      const nombre = this.#nombre(body.nombre, "El nombre de la región");
+      const nombre = body.nombre === undefined ? antes.nombre : this.#nombre(body.nombre, "El nombre de la región");
       if (clave(nombre) !== clave(antes.nombre)) await this.#sinRepetir(con, q.regiones, nombre, "Ya existe una región con ese nombre.", antes.id);
+      await datos.ejecutar(con, q.asegurarRegionSeccion);
+      const secciones = await this.#seccionesDeRegion(con, body);
       await datos.ejecutar(con, q.actualizarRegion, [antes.id, nombre]);
-      await this.#auditar(con, yo, "admin_region_editar", antes.id, { antes: antes.nombre, despues: nombre });
+      await this.#guardarSeccionesDeRegion(con, antes.id, secciones);
+      await this.#auditar(con, yo, "admin_region_editar", antes.id, { antes: antes.nombre, despues: nombre, secciones: secciones ?? undefined });
     });
 
   /** Una región que ya tiene registros no se puede eliminar (la base lo impide): se informa en vez de dar un error técnico. */
@@ -426,6 +451,10 @@ export default class TurnosAdminService {
   };
 
   #armar = async (session) => {
+    const regionSecciones = await datos.filas(session, q.regionesSecciones).catch((err) => {
+      if (err?.code === "42P01") return [];
+      throw err;
+    });
     const [zonas, secciones, listaTurnos, regiones, parametros, perfiles, pendientes, roles, conteoRoles] = await Promise.all([
       datos.filas(session, q.zonas),
       datos.filas(session, q.secciones),
@@ -478,7 +507,7 @@ export default class TurnosAdminService {
       turnos: turnosSalida,
       avisos_turnos: avisosTurnos,
       errores_turnos: erroresTurnos,
-      regiones,
+      regiones: regiones.map((r) => ({ ...r, secciones: regionSecciones.filter((x) => x.region_id === r.id).map((x) => x.seccion_id) })),
       prioridades,
       perfiles: perfiles.map((p) => ({ codperfil: Number(p.codperfil), nombre: p.nombre, rol_id: p.rol_id, rol: p.rol_id ? nombresRol.get(Number(p.rol_id)) ?? `Rol ${p.rol_id}` : null, usuarios: p.usuarios, acceso_menu: p.acceso_menu })),
       roles: roles.map((r) => {
