@@ -365,6 +365,7 @@ export const adminRegionEliminar = admin("regionEliminar", "Región eliminada", 
 export const adminPrioridadCrear = admin("prioridadCrear", "Prioridad creada", (s, u, r) => administracion.prioridadCrear(s, u, r.body));
 export const adminTipoAlarmaCrear = admin("tipoAlarmaCrear", "Tipo de alarma creado", (s, u, r) => administracion.tipoAlarmaCrear(s, u, r.body));
 export const adminParametroEditar = admin("parametroEditar", "Parámetro actualizado", (s, u, r) => administracion.parametroEditar(s, u, r.params.id, r.body));
+export const adminAsignacionesLote = admin("asignacionesLote", "Asignaciones actualizadas", (s, u, r) => administracion.asignacionesLote(s, u, r.body));
 export const adminAsignaciones = admin("asignaciones", "Asignaciones actualizadas", (s, u, r) => administracion.asignacionesEditar(s, u, r.params.cod, r.body));
 export const adminPerfilRol = admin("perfilRol", "Rol del perfil actualizado", (s, u, r) => administracion.perfilRol(s, u, r.params.codperfil, r.body));
 // Roles: se crean, renombran y eliminan desde Configuración → «Roles» (los 4 de fábrica no se eliminan).
@@ -449,3 +450,10 @@ export const adminCatalogo = admin("catalogo", "Catálogo de activos", (s, u, r)
 export const adminCatalogoActivos = admin("catalogoActivos", "Activos de la subestación", (s, u, r) => catalogo.activos(s, u, r.params.id));
 export const adminCatalogoImportar = admin("catalogoImportar", "Catálogo importado", (s, u, r) => catalogo.importar(s, u, r.file?.buffer, { empresa: r.body?.empresa }));
 export const adminCatalogoEstado = admin("catalogoEstado", "Subestación actualizada", (s, u, r) => catalogo.subestacionEstado(s, u, r.params.id, r.body?.estado));
+export const adminCatalogoPlantilla = async (req, res) => {
+  try {
+    return enviarExcel(res, await catalogo.plantilla(req.user.session, usuario(req)));
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.catalogo.plantilla");
+  }
+};

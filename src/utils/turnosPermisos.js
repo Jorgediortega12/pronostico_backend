@@ -6,6 +6,8 @@
 //  - Solo el rol 1 anula (Delete) y rehabilita (Habilitar) registros, y solo el rol 1 usa el menú Administrativo.
 //  - Informe diario (generar), su histórico y Gráficos: roles 1 y 2. Consultas: todos.
 
+import { MODULOS } from "./turnosModulos.js";
+
 export const ROL = Object.freeze({
   RESPONSABLE_COR: 1,
   JEFE_TURNO_COR: 2,
@@ -27,6 +29,7 @@ export const ROLES_DE_FABRICA = Object.freeze(ROLES.map((id) => ({ id, nombre: N
 /** Grupos en que se muestran los permisos en la pantalla de Configuración. */
 export const GRUPOS_PERMISO = Object.freeze({
   registros: "Registros (eventos y tareas)",
+  modulos: "Módulos de registro que ve cada rol",
   turno: "Turno y entregas",
   informes: "Informes y consultas",
   colaboracion: "Colaboración por tarea",
@@ -48,6 +51,8 @@ export const CATALOGO_PERMISOS = Object.freeze([
   { clave: "registros.otros_turnos", grupo: "registros", etiqueta: "Ver tareas de otros turnos", descripcion: "Ver en los listados las tareas creadas en cualquier turno. Sin este permiso solo ve las del turno que inició, las que creó o tiene a cargo y las que le compartieron.", roles: TODOS },
   { clave: "registros.anular", grupo: "registros", etiqueta: "Anular (eliminar) registros", descripcion: "Anular un registro. Solo se deshace con «Volver a habilitar».", roles: SOLO_ROL_1 },
   { clave: "registros.habilitar", grupo: "registros", etiqueta: "Volver a habilitar registros", descripcion: "Dejar de nuevo pendiente un registro resuelto o anulado.", roles: SOLO_ROL_1 },
+  // Qué módulos de registro operativo ve cada rol (menú y acceso por URL o API). Nuevo: el original muestra los mismos a todos los roles.
+  ...Object.values(MODULOS).map((m) => ({ clave: `modulo.${m.clave}`, grupo: "modulos", etiqueta: m.titulo, descripcion: "Aparece en el menú y se puede abrir. Sin este permiso el rol no lo ve ni lo abre por la dirección.", roles: TODOS })),
   { clave: "tareas.revisar", grupo: "turno", etiqueta: "Revisar tareas recibidas", descripcion: "Marcar como revisadas las tareas que le transfirieron.", roles: TODOS },
   { clave: "turno.varias_zonas", grupo: "turno", etiqueta: "Trabajar en varias zonas y secciones", descripcion: "Al iniciar el turno elige varias zonas y secciones y cambia entre ellas sin volver a iniciar el turno.", roles: ROLES_1_Y_2 },
   { clave: "turno.transferir", grupo: "turno", etiqueta: "Transferir turno", descripcion: "Pasar sus tareas a otra persona al terminar el turno.", roles: TODOS },
@@ -124,13 +129,21 @@ export const permisosPorDefecto = (rolId) => new Set(permisosDeRol(rolId));
 /** Los permisos de un rol una vez aplicadas las diferencias guardadas (solo cuentan los del catálogo). */
 export const resolverPermisos = (rolId, ajustes = []) => {
   const efectivos = permisosPorDefecto(rolId);
-  for (const a of ajustes) {
-    if (Number(a.rol_id) !== Number(rolId) || !esPermisoConocido(a.permiso)) continue;
+  const propios = ajustes.filter((a) => Number(a.rol_id) === Number(rolId));
+  for (const a of propios) {
+    if (!esPermisoConocido(a.permiso)) continue;
     if (a.permitido) efectivos.add(a.permiso);
     else efectivos.delete(a.permiso);
   }
+  // Un rol creado antes de que existieran los módulos por rol no tiene ninguna fila de módulos: sigue viendo todos los que ya veía (si puede ver registros).
+  if (efectivos.has("registros.ver") && !propios.some((a) => String(a.permiso).startsWith("modulo."))) for (const m of Object.values(MODULOS)) efectivos.add(`modulo.${m.clave}`);
   return efectivos;
 };
+
+/** Los módulos de registro que un conjunto de permisos deja ver (en el orden del catálogo de módulos). */
+export const modulosPermitidos = (permisos) => (permisos.has("registros.ver") ? Object.values(MODULOS).filter((m) => permisos.has(`modulo.${m.clave}`)) : []);
+
+export const permisoDeModulo = (clave) => `modulo.${clave}`;
 
 /** { rolId: [claves...] } con lo que tiene cada rol hoy. `roles`: los ids de los roles que existen (por defecto, los 4 de fábrica). */
 export const matrizEfectiva = (ajustes = [], roles = ROLES) => Object.fromEntries(roles.map((r) => [r, [...resolverPermisos(r, ajustes)]]));

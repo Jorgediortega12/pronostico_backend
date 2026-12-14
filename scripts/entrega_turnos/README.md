@@ -47,6 +47,22 @@ Prueba: `CATALOGO_XLSX=/ruta/Catalogo.xlsx node scripts/entrega_turnos/probar_ca
 solas las regiones cuyo nombre es el departamento de las subestaciones de cada sección (revisa el resultado: p. ej. una subestación de Sucre dentro de Córdoba Sur liga SUCRE a esa sección).
 Mientras ninguna región esté ligada se ofrecen todas; desde que alguna se liga, cada región solo se ofrece en las zonas de sus secciones.
 
+### Módulos de registro por rol (nuevo)
+
+En Configuración → Permisos por rol hay un grupo «Módulos de registro que ve cada rol» con un permiso `modulo.<clave>` por cada módulo (Eventos, Transferencia por zona…). De fábrica todos los roles ven todos
+(como el original). Sin el permiso, el módulo desaparece del menú y también se bloquea por la dirección y por la API (listar, ver, crear, editar, finalizar, sugerencias, colaboración y Consultas dan 403).
+Un rol creado antes de esta función (sin filas de módulos) sigue viendo todos los que ya veía. No cambia la transferencia ni el cierre de sesión: lo que ya te transfirieron o compartieron se sigue pudiendo revisar.
+Prueba: `node scripts/entrega_turnos/probar_modulos_rol.mjs` (restablece los permisos de fábrica al terminar).
+
+### Zonas para varias personas a la vez (nuevo)
+
+Configuración → Personas y zonas: marca varias personas y «Asignar zonas a las elegidas» (reemplazar o sumar a lo que tienen). Una sola operación, todo o nada: `PUT /admin/usuarios/asignaciones`.
+Prueba: `node scripts/entrega_turnos/probar_asignaciones_lote.mjs`. Una persona sin zonas asignadas puede operar en todas.
+
+### Plantilla del catálogo
+
+Configuración → Catálogo de activos → «Descargar plantilla»: Excel con las hojas que lee la importación y una fila de ejemplo en cada una (empresa «EJEMPLO», que no se importa a menos que se pida esa empresa).
+
 `cargar_afinia.mjs` deja una empresa lista desde cero con dos Excel (lista de personal del Centro de Control y catálogo de activos): `--limpiar` borra lo operativo de turnos y las personas
 con rol de turnos que no son Responsable COR; crea un rol y un perfil por cargo; crea a cada persona (usuario = cédula, contraseña inicial = cédula); e importa el catálogo.
 Sin `--aplicar` solo muestra lo que haría. Los Excel no se guardan en el repositorio (traen cédulas y correos). Haz una copia de la base antes de usar `--limpiar`.

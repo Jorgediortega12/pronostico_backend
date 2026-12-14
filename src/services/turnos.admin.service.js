@@ -235,39 +235,63 @@ export default class TurnosAdminService {
    */
   asignacionesEditar = async (session, usuarioCod, cod, body = {}) => {
     await this.#editar(session, usuarioCod, async (con, yo) => {
-      const persona = await datos.una(con, q.usuarioConRol, [Number(cod)]);
-      if (!persona) throw errorHttp(404, "La persona no existe o su perfil no tiene un rol de Entrega de turnos.");
-      if (!Array.isArray(body.asignaciones)) throw errorHttp(400, "Indica la lista de asignaciones (puede ir vacía).");
-      const zonas = await datos.filas(con, q.zonas);
-      const secciones = await datos.filas(con, q.secciones);
-
-      const deseadas = new Map(); // zona -> Set(secciones) | null (toda la zona)
-      for (const a of body.asignaciones) {
-        const zonaId = entero(a?.zona_id);
-        const zona = zonas.find((z) => z.id === zonaId);
-        if (!zona || zona.estado !== 1) throw errorHttp(400, "Una de las zonas no existe o está inactiva.");
-        const seccionId = a?.seccion_id === null || a?.seccion_id === undefined || a?.seccion_id === "" ? null : entero(a.seccion_id);
-        if (seccionId !== null) {
-          const s = secciones.find((x) => x.id === seccionId);
-          if (!s || s.zona_id !== zonaId || s.estado !== 1) throw errorHttp(400, "Una de las secciones no existe, está inactiva o no es de esa zona.");
-        }
-        if (seccionId === null) deseadas.set(zonaId, null);
-        else if (deseadas.get(zonaId) !== null) deseadas.set(zonaId, (deseadas.get(zonaId) ?? new Set()).add(seccionId));
-      }
-
-      const codPersona = Number(persona.cod);
-      const antes = (await datos.filas(con, q.asignaciones)).filter((a) => Number(a.usuario_cod) === codPersona);
-      await datos.ejecutar(con, q.borrarAsignaciones, [codPersona]);
-      const guardadas = [];
-      for (const [zonaId, set] of deseadas) {
-        for (const seccionId of set === null ? [null] : set) {
-          await datos.ejecutar(con, q.insertarAsignacion, [codPersona, zonaId, seccionId]);
-          guardadas.push({ zona_id: zonaId, seccion_id: seccionId });
-        }
-      }
-      await this.#auditar(con, yo, "admin_asignaciones_editar", null, { usuario: persona.usuario, usuario_cod: codPersona, antes: antes.map((a) => ({ zona_id: a.zona_id, seccion_id: a.seccion_id })), despues: guardadas });
+      await this.#guardarAsignaciones(con, yo, cod, body.asignaciones);
     });
     return this.usuarios(session, usuarioCod);
+  };
+
+  /**
+   * Las mismas zonas y secciones para varias personas a la vez, en una sola transacción (todo o nada).
+   * body: { usuarios: [cod], asignaciones: [{ zona_id, seccion_id|null }], modo?: "reemplazar" (por defecto) | "agregar" }.
+   * «agregar» suma lo indicado a lo que cada persona ya tiene (una persona sin asignaciones seguiría operando en todas: ahí queda solo lo agregado).
+   */
+  asignacionesLote = async (session, usuarioCod, body = {}) => {
+    if (!Array.isArray(body.usuarios) || body.usuarios.length === 0) throw errorHttp(400, "Elige al menos una persona.");
+    if (body.usuarios.length > 500) throw errorHttp(400, "Son demasiadas personas a la vez (máximo 500).");
+    if (!Array.isArray(body.asignaciones)) throw errorHttp(400, "Indica la lista de asignaciones (puede ir vacía).");
+    const modo = body.modo === "agregar" ? "agregar" : "reemplazar";
+    await this.#editar(session, usuarioCod, async (con, yo) => {
+      const existentes = await datos.filas(con, q.asignaciones);
+      for (const cod of [...new Set(body.usuarios.map(Number))]) {
+        const previas = existentes.filter((a) => Number(a.usuario_cod) === cod).map((a) => ({ zona_id: a.zona_id, seccion_id: a.seccion_id }));
+        await this.#guardarAsignaciones(con, yo, cod, modo === "agregar" ? [...previas, ...body.asignaciones] : body.asignaciones);
+      }
+    });
+    return this.usuarios(session, usuarioCod);
+  };
+
+  #guardarAsignaciones = async (con, yo, cod, asignaciones) => {
+    const persona = await datos.una(con, q.usuarioConRol, [Number(cod)]);
+    if (!persona) throw errorHttp(404, "La persona no existe o su perfil no tiene un rol de Entrega de turnos.");
+    if (!Array.isArray(asignaciones)) throw errorHttp(400, "Indica la lista de asignaciones (puede ir vacía).");
+    const zonas = await datos.filas(con, q.zonas);
+    const secciones = await datos.filas(con, q.secciones);
+
+    const deseadas = new Map(); // zona -> Set(secciones) | null (toda la zona)
+    for (const a of asignaciones) {
+      const zonaId = entero(a?.zona_id);
+      const zona = zonas.find((z) => z.id === zonaId);
+      if (!zona || zona.estado !== 1) throw errorHttp(400, "Una de las zonas no existe o está inactiva.");
+      const seccionId = a?.seccion_id === null || a?.seccion_id === undefined || a?.seccion_id === "" ? null : entero(a.seccion_id);
+      if (seccionId !== null) {
+        const s = secciones.find((x) => x.id === seccionId);
+        if (!s || s.zona_id !== zonaId || s.estado !== 1) throw errorHttp(400, "Una de las secciones no existe, está inactiva o no es de esa zona.");
+      }
+      if (seccionId === null) deseadas.set(zonaId, null);
+      else if (deseadas.get(zonaId) !== null) deseadas.set(zonaId, (deseadas.get(zonaId) ?? new Set()).add(seccionId));
+    }
+
+    const codPersona = Number(persona.cod);
+    const antes = (await datos.filas(con, q.asignaciones)).filter((a) => Number(a.usuario_cod) === codPersona);
+    await datos.ejecutar(con, q.borrarAsignaciones, [codPersona]);
+    const guardadas = [];
+    for (const [zonaId, set] of deseadas) {
+      for (const seccionId of set === null ? [null] : set) {
+        await datos.ejecutar(con, q.insertarAsignacion, [codPersona, zonaId, seccionId]);
+        guardadas.push({ zona_id: zonaId, seccion_id: seccionId });
+      }
+    }
+    await this.#auditar(con, yo, "admin_asignaciones_editar", null, { usuario: persona.usuario, usuario_cod: codPersona, antes: antes.map((a) => ({ zona_id: a.zona_id, seccion_id: a.seccion_id })), despues: guardadas });
   };
 
   /**

@@ -1,8 +1,9 @@
 import test from "node:test";
+import { MODULOS } from "./turnosModulos.js";
 import assert from "node:assert/strict";
 import { esRolDeSistema, siguienteIdRol, unirRoles, validarRol } from "./turnosRoles.js";
 import {
-  PERMISOS, catalogoDePermisos, diferenciasContraFabrica, esPermisoConocido, matrizEfectiva, permisosPorDefecto, puedeDarPermisosA, resolverPermisos, validarMatriz,
+  PERMISOS, catalogoDePermisos, diferenciasContraFabrica, esPermisoConocido, matrizEfectiva, modulosPermitidos, permisoDeModulo, permisosPorDefecto, puedeDarPermisosA, resolverPermisos, validarMatriz,
 } from "./turnosPermisos.js";
 import { leCorresponde } from "./turnosEventos.js";
 
@@ -69,7 +70,9 @@ test("un rol creado parte sin permisos de fábrica; lo que se le da se guarda y 
   assert.equal(permisosPorDefecto(5).size, 0);
   const ajustes = [{ rol_id: 5, permiso: "registros.ver", permitido: true }, { rol_id: 5, permiso: "compartir_con.3", permitido: true }, { rol_id: 5, permiso: "inventado", permitido: true }];
   const p = resolverPermisos(5, ajustes);
-  assert.deepEqual([...p].sort(), ["compartir_con.3", "registros.ver"]);
+  // Un rol anterior a «módulos por rol» (sin filas de módulos) sigue viendo todos los módulos si puede ver registros.
+  assert.deepEqual([...p].filter((x) => !x.startsWith("modulo.")).sort(), ["compartir_con.3", "registros.ver"]);
+  assert.equal([...p].filter((x) => x.startsWith("modulo.")).length, Object.keys(MODULOS).length);
   assert.ok(puedeDarPermisosA(p, 3) && !puedeDarPermisosA(p, 4));
   assert.deepEqual(Object.keys(matrizEfectiva(ajustes, [1, 2, 3, 4, 5])), ["1", "2", "3", "4", "5"]);
 });
@@ -107,4 +110,30 @@ test("eventos en vivo: «acceso total» llega por el permiso, no por el número 
   assert.equal(leCorresponde(sinTotal, { accesoTotal: true }), false);
   assert.equal(leCorresponde(sinTotal, { accesoTotal: true, usuarios: [8] }), true, "o por ser de los nombrados");
   assert.equal(leCorresponde(conTotal, {}), false);
+});
+
+test("módulos por rol: de fábrica todos los roles ven todos; se puede quitar uno a un rol y solo a ese", () => {
+  const claves = Object.keys(MODULOS);
+  for (const r of [1, 2, 3, 4]) assert.equal(modulosPermitidos(resolverPermisos(r)).length, claves.length);
+  const ajustes = [{ rol_id: 3, permiso: "modulo.eventos", permitido: false }];
+  assert.ok(!modulosPermitidos(resolverPermisos(3, ajustes)).some((m) => m.clave === "eventos"));
+  assert.equal(modulosPermitidos(resolverPermisos(3, ajustes)).length, claves.length - 1);
+  assert.equal(modulosPermitidos(resolverPermisos(2, ajustes)).length, claves.length, "el otro rol no cambia");
+});
+
+test("módulos por rol: un rol nuevo con filas de módulos solo ve los que se le dieron; sin registros.ver no ve ninguno", () => {
+  const ajustes = [
+    { rol_id: 5, permiso: "registros.ver", permitido: true },
+    { rol_id: 5, permiso: "modulo.eventos", permitido: true },
+    { rol_id: 6, permiso: "modulo.eventos", permitido: true },
+  ];
+  assert.deepEqual(modulosPermitidos(resolverPermisos(5, ajustes)).map((m) => m.clave), ["eventos"]);
+  assert.deepEqual(modulosPermitidos(resolverPermisos(6, ajustes)), []);
+});
+
+test("módulos por rol: aparecen en el catálogo, agrupados, y la matriz los valida", () => {
+  const catalogo = catalogoDePermisos(ROLES5);
+  const delGrupo = catalogo.filter((c) => c.grupo === "modulos");
+  assert.equal(delGrupo.length, Object.keys(MODULOS).length);
+  assert.ok(delGrupo.every((c) => c.clave === permisoDeModulo(c.clave.slice(7)) && c.etiqueta));
 });

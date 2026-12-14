@@ -106,6 +106,7 @@ export default function () {
   router.post("/admin/prioridades", controllers.adminPrioridadCrear);
   router.post("/admin/tipos-alarma", controllers.adminTipoAlarmaCrear);
   router.put("/admin/parametros/:id", controllers.adminParametroEditar);
+  router.put("/admin/usuarios/asignaciones", controllers.adminAsignacionesLote); // antes de /:cod
   router.put("/admin/usuarios/:cod/asignaciones", controllers.adminAsignaciones);
   router.put("/admin/perfiles/:codperfil/rol", controllers.adminPerfilRol);
   router.post("/admin/roles", controllers.adminRolCrear);
@@ -118,6 +119,7 @@ export default function () {
   router.get("/catalogo/subestaciones", controllers.catalogoSubestaciones);
   router.get("/catalogo/elementos", controllers.catalogoElementos);
   router.get("/admin/catalogo", controllers.adminCatalogo);
+  router.get("/admin/catalogo/plantilla", controllers.adminCatalogoPlantilla); // Excel en blanco con una fila de ejemplo
   router.get("/admin/catalogo/subestaciones/:id/activos", controllers.adminCatalogoActivos);
   router.put("/admin/catalogo/subestaciones/:id/estado", controllers.adminCatalogoEstado);
   router.post(

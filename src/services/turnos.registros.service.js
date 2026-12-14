@@ -4,6 +4,7 @@ import TurnosModel from "../models/turnos.model.js";
 import TurnosRegistrosModel from "../models/turnos.registros.model.js";
 import TurnosColaboracionModel from "../models/turnos.colaboracion.model.js";
 import TurnosNotificaciones from "./turnos.notificaciones.service.js";
+import { modulosPermitidos, permisoDeModulo } from "../utils/turnosPermisos.js";
 import { CATALOGOS, ESTADO, MODULOS, definicionPublica, moduloPorClave } from "../utils/turnosModulos.js";
 import { permiteAlcance } from "../utils/turnosPermisos.js";
 import { PERMISOS_TAREA, esDuenio, permisosEfectivos, puedeCompartir } from "../utils/turnosAcceso.js";
@@ -24,6 +25,10 @@ export const modulo = (clave) => {
   const m = moduloPorClave(clave);
   if (!m) throw errorHttp(404, "El módulo no existe.");
   return m;
+};
+/** El módulo de registro solo se abre si el rol lo tiene (Configuración → Permisos por rol → Módulos). Se valida también por URL y API, no solo en el menú. */
+export const exigirModulo = (usuario, clave) => {
+  if (!usuario.permisos.has(permisoDeModulo(clave))) throw errorHttp(403, "Tu rol no tiene acceso a este módulo.");
 };
 export const idValido = (id) => {
   const n = Number(id);
@@ -183,9 +188,9 @@ export default class TurnosRegistrosService {
    * y las opciones de cada catálogo que esos módulos usan (por ahora, las regiones).
    */
   modulos = async (session, usuarioCod) => {
-    await turnos.exigirPermiso(session, usuarioCod, "registros.ver");
+    const usuarioMod = await turnos.exigirPermiso(session, usuarioCod, "registros.ver");
     const definiciones = [];
-    for (const m of Object.values(MODULOS)) definiciones.push(await conOpciones(session, m));
+    for (const m of modulosPermitidos(usuarioMod.permisos)) definiciones.push(await conOpciones(session, m));
     const usados = [...new Set(definiciones.flatMap((m) => m.campos.filter((c) => c.tipo === "catalogo").map((c) => c.catalogo)))];
     const catalogos = {};
     for (const clave of usados) catalogos[clave] = await registros.catalogo(session, clave);
@@ -199,7 +204,7 @@ export default class TurnosRegistrosService {
 
   listar = async (session, usuarioCod, clave, consulta = {}) => {
     const m = await conOpciones(session, modulo(clave));
-    const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.ver");
+    const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.ver", clave);
 
     // Varias áreas a la vez («areas=2:3,2:4»): se ve lo de todas juntas. Con una sola zona (y, si se pide, su sección), como siempre.
     const areas = this.#areasConsultadas(alcance, consulta);
@@ -251,7 +256,7 @@ export default class TurnosRegistrosService {
 
   obtener = async (session, usuarioCod, clave, id, { visto = false } = {}) => {
     const m = modulo(clave);
-    const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.ver");
+    const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.ver", clave);
     const fila = await this.#existente(session, m, idValido(id), alcance, usuario, "ver");
     if (visto) {
       // Abrir una tarea que me compartieron cuenta como revisarla: quien ayuda en una tarea no queda bloqueado por algo que ya vio.
@@ -271,7 +276,7 @@ export default class TurnosRegistrosService {
    */
   crear = async (session, usuarioCod, clave, body = {}, ahora = new Date()) => {
     const m = await conOpciones(session, modulo(clave));
-    const ctx = await this.#base(session, usuarioCod, "registros.crear");
+    const ctx = await this.#base(session, usuarioCod, "registros.crear", clave);
     const { usuario } = ctx;
     const { zonaId, seccionId, turno } = turnos.validarSeleccion(ctx, body);
 
@@ -321,7 +326,7 @@ export default class TurnosRegistrosService {
   /** Edición de un registro pendiente. body: { campos, informediario }. Los resueltos ya no se editan (como en el original). */
   actualizar = async (session, usuarioCod, clave, id, body = {}) => {
     const m = await conOpciones(session, modulo(clave));
-    const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.editar");
+    const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.editar", clave);
     const idn = idValido(id);
     const actual = await this.#existente(session, m, idn, alcance, usuario, "editar");
     if (actual.estado !== ESTADO.PENDIENTE) throw errorHttp(409, NO_PENDIENTE);
@@ -369,7 +374,7 @@ export default class TurnosRegistrosService {
   finalizar = async (session, usuarioCod, clave, id, body = {}, ahora = new Date()) => {
     const m = modulo(clave);
     if (!m.fechaFin) throw errorHttp(400, "Este módulo no se finaliza.");
-    const ctx = await this.#base(session, usuarioCod, "registros.finalizar");
+    const ctx = await this.#base(session, usuarioCod, "registros.finalizar", clave);
     const { usuario, alcance, turnos: catalogoTurnos } = ctx;
     const idn = idValido(id);
     const actual = await this.#existente(session, m, idn, alcance, usuario, "finalizar");
@@ -406,7 +411,7 @@ export default class TurnosRegistrosService {
   /** Valores ya usados en un campo (para ofrecerlos al escribir; los catálogos de Oracle se escriben a mano en la entrega 1). */
   sugerencias = async (session, usuarioCod, clave, campo) => {
     const m = modulo(clave);
-    await this.#base(session, usuarioCod, "registros.ver");
+    await this.#base(session, usuarioCod, "registros.ver", clave);
     const c = m.campos.find((x) => x.clave === campo && x.sugerencias);
     if (!c) throw errorHttp(404, "Ese campo no ofrece sugerencias.");
     return registros.sugerencias(session, m, c.clave);
@@ -427,7 +432,7 @@ export default class TurnosRegistrosService {
     const mia = (f) => (f.creador?.cod === yo && !f.receptor) || f.receptor?.cod === yo;
     const salida = [];
     const resumen = { total: 0, transferidas: 0, por_revisar: 0, informe_diario: 0, de_otras: 0, constancias: 0 };
-    for (const m of Object.values(MODULOS)) {
+    for (const m of modulosPermitidos(usuario.permisos)) {
       const crudas = await registros.misTareas(session, m, zonaId, yo, turno?.todas ? { delTurno: true, desde: turno.desde } : {});
       const pendientes = (await adaptarFilas(session, m, crudas, usuario)).map((f) => ({ ...f, de_otra_persona: !mia(f) }));
       const finalizadas = turno?.constancia ? await registros.resueltasDelTurno(session, m, zonaId, { desde: turno.desde, visiblePara: turno.visiblePara }) : [];
@@ -448,7 +453,7 @@ export default class TurnosRegistrosService {
     const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.ver");
     const zonaId = this.#zonaConsultada(alcance, consulta);
     const visiblePara = usuario.permisos.has("tareas.acceso_total") ? null : Number(usuario.usuario_cod);
-    return { zona_id: Array.isArray(zonaId) ? zonaId[0].zonaId : zonaId, ...(await registros.pendientesPorModulo(session, Object.values(MODULOS), zonaId, visiblePara, await this.#soloTurno(session, usuario))) };
+    return { zona_id: Array.isArray(zonaId) ? zonaId[0].zonaId : zonaId, ...(await registros.pendientesPorModulo(session, modulosPermitidos(usuario.permisos), zonaId, visiblePara, await this.#soloTurno(session, usuario))) };
   };
 
   /** null = ve todos los turnos; si no, el recorte que se aplica a listados y contadores. */
@@ -557,9 +562,10 @@ export default class TurnosRegistrosService {
     return zonaId;
   };
 
-  #base = async (session, usuarioCod, permiso) => {
+  #base = async (session, usuarioCod, permiso, claveModulo = null) => {
     const ctx = await turnos.baseDeUsuario(session, usuarioCod);
     if (permiso && !ctx.usuario.permisos.has(permiso)) throw errorHttp(403, "No tienes permiso para esta acción.");
+    if (claveModulo) exigirModulo(ctx.usuario, claveModulo);
     return ctx;
   };
 
@@ -583,7 +589,7 @@ export default class TurnosRegistrosService {
 
   #cambiar = async (session, usuarioCod, clave, id, permiso, accion, operacion) => {
     const m = modulo(clave);
-    const { usuario, alcance } = await this.#base(session, usuarioCod, permiso);
+    const { usuario, alcance } = await this.#base(session, usuarioCod, permiso, clave);
     const idn = idValido(id);
     const antes = await registros.obtener(session, m, idn);
     if (!antes || (accion === "habilitacion" ? false : antes.estado === ESTADO.ANULADO)) throw errorHttp(404, "El registro no existe.");

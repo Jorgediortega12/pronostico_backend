@@ -4,7 +4,7 @@ import TurnosRegistrosModel from "../models/turnos.registros.model.js";
 import TurnosColaboracionModel from "../models/turnos.colaboracion.model.js";
 import TurnosNotificaciones from "./turnos.notificaciones.service.js";
 import TurnosTiempoReal from "./turnos.tiempoReal.service.js";
-import { adaptarFilas, conOpciones, errorHttp, exigirPermisoDeTarea, idValido, modulo } from "./turnos.registros.service.js";
+import { adaptarFilas, conOpciones, errorHttp, exigirModulo, exigirPermisoDeTarea, idValido, modulo } from "./turnos.registros.service.js";
 import { ESTADO, MODULOS } from "../utils/turnosModulos.js";
 import { construirAlcance, permiteAlcance, puedeDarPermisosA } from "../utils/turnosPermisos.js";
 import { nombresDeRoles } from "./turnos.rolesEmpresa.js";
@@ -152,6 +152,7 @@ export default class TurnosColaboracionService {
   preparar = async (session, usuarioCod, claveModulo, consulta = {}) => {
     modulo(claveModulo); // un módulo desconocido responde 404
     const ctx = await turnos.baseDeUsuario(session, usuarioCod);
+    exigirModulo(ctx.usuario, claveModulo);
     const yo = Number(ctx.usuario.usuario_cod);
     const bruto = consulta.zona_id;
     const zonaId = bruto == null || bruto === "" || Number(bruto) === 0 ? null : Number(bruto);
@@ -313,6 +314,7 @@ export default class TurnosColaboracionService {
   #tarea = async (session, usuarioCod, claveModulo, id, permiso = "ver") => {
     const m = modulo(claveModulo);
     const ctx = await turnos.baseDeUsuario(session, usuarioCod);
+    exigirModulo(ctx.usuario, claveModulo);
     const fila = await registros.obtener(session, m, idValido(id));
     if (!fila || fila.estado === ESTADO.ANULADO) throw errorHttp(404, "El registro no existe.");
     if (!puedeVerRegistro(ctx.alcance, fila.zona_id)) throw errorHttp(403, "No tienes acceso a ese registro.");

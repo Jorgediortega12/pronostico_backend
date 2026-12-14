@@ -1,8 +1,8 @@
 import TurnosService from "./turnos.service.js";
 import TurnosRegistrosModel from "../models/turnos.registros.model.js";
 import TurnosConsultasModel from "../models/turnos.consultas.model.js";
-import { MODULOS, moduloPorClave } from "../utils/turnosModulos.js";
-import { permiteAlcance, turnoVigente, inicioDelTurno } from "../utils/turnosPermisos.js";
+import { moduloPorClave } from "../utils/turnosModulos.js";
+import { modulosPermitidos, permiteAlcance, turnoVigente, inicioDelTurno } from "../utils/turnosPermisos.js";
 import { ORDENES, TOPE_RECORRIDO } from "../querys/turnos.consultas.query.js";
 
 const turnos = TurnosService.getInstance();
@@ -41,7 +41,9 @@ export default class TurnosConsultasService {
 
     // Módulos: los pedidos (deben existir) o todos.
     const pedidos = texto(consulta.modulos, 600).split(",").map((x) => x.trim()).filter(Boolean);
-    const modulos = pedidos.length ? pedidos.map(moduloPedido) : Object.values(MODULOS);
+    const permitidos = modulosPermitidos(usuario.permisos);
+    const modulos = pedidos.length ? pedidos.map(moduloPedido) : permitidos;
+    if (modulos.some((m) => !permitidos.some((p) => p.clave === m.clave))) throw errorHttp(403, "Tu rol no tiene acceso a alguno de esos módulos.");
 
     const estado = consulta.estado === undefined || consulta.estado === "" ? "todos" : String(consulta.estado);
     if (!["1", "2", "todos"].includes(estado)) throw errorHttp(400, "El estado indicado no es válido.");

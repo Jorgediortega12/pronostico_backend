@@ -1,8 +1,7 @@
 import TurnosModel from "../models/turnos.model.js";
-import { MODULOS } from "../utils/turnosModulos.js";
 import { MAX_AREAS, normalizarAreas } from "../utils/turnosAreas.js";
 import { permisosDeRolEnEmpresa } from "./turnos.permisosRol.js";
-import { turnoVigente, construirAlcance, permiteAlcance, finDelTurno, minutosEnBogota } from "../utils/turnosPermisos.js";
+import { modulosPermitidos, turnoVigente, construirAlcance, permiteAlcance, finDelTurno, minutosEnBogota } from "../utils/turnosPermisos.js";
 import { nombreDeRol } from "./turnos.rolesEmpresa.js";
 
 const model = TurnosModel.getInstance();
@@ -134,7 +133,7 @@ export default class TurnosService {
       alcance: construirAlcance({ asignaciones, zonas }),
       turnos,
       // Módulos de registro disponibles para este rol: el frontend arma su menú a partir de esto.
-      modulos: usuario.permisos.has("registros.ver") ? Object.values(MODULOS).map((m) => ({ clave: m.clave, titulo: m.titulo })) : [],
+      modulos: modulosPermitidos(usuario.permisos).map((m) => ({ clave: m.clave, titulo: m.titulo })),
       turno_actual: vigente ? { id: vigente.id, nombre: vigente.nombre } : null,
       hora_colombia: `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`,
     };
