@@ -3,7 +3,7 @@ import TurnosService from "./turnos.service.js";
 import TurnosTiempoReal from "./turnos.tiempoReal.service.js";
 import Logger from "../helpers/logger.js";
 import * as q from "../querys/turnos.avisos.query.js";
-import { destinatariosDeAviso, textoDeCambio, textoDeCompartida, textoDeTransferencia } from "../utils/turnosEventos.js";
+import { destinatariosDeAviso, textoDeAccesoQuitado, textoDeCambio, textoDeCompartida, textoDePermisosCambiados, textoDeRecepcion, textoDeTransferencia } from "../utils/turnosEventos.js";
 
 const datos = TurnosColaboracionModel.getInstance();
 const turnos = TurnosService.getInstance();
@@ -44,7 +44,7 @@ export default class TurnosNotificaciones {
       await tiempoReal.publicar(
         session,
         { tipo: "tarea", modulo: m.clave, id, accion, por, fecha: new Date().toISOString() },
-        restringida ? { usuarios: [...destinatarios, yo], roles: [1] } : { todos: true },
+        restringida ? { usuarios: [...destinatarios, yo], accesoTotal: true } : { todos: true },
       );
 
       const texto = textoDeCambio(accion, por.nombre, m.singular, id);
@@ -58,16 +58,27 @@ export default class TurnosNotificaciones {
       const por = { cod: yo, nombre: nombreDe(actor) };
       for (const e of entregas) {
         const dest = Number(e.destinatario);
-        await tiempoReal.publicar(session, { tipo: "lote", accion: "transferencia", tareas: e.tareas, por, fecha: new Date().toISOString() }, { usuarios: [dest, yo], roles: [1] });
+        await tiempoReal.publicar(session, { tipo: "lote", accion: "transferencia", tareas: e.tareas, por, fecha: new Date().toISOString() }, { usuarios: [dest, yo], accesoTotal: true });
         await this.#crearAvisos(session, [dest], { tipo: "transferencia", modulo: null, registroId: null, texto: textoDeTransferencia(por.nombre, e.tareas.length, e.numero), por });
       }
     });
 
+  /** Quien recibió un turno confirmó la recepción: quien lo entregó tiene un aviso y su pantalla de entregas se actualiza. */
+  recepcion = (session, { actor, entrega }) =>
+    this.#seguro("recepcion", async () => {
+      const yo = Number(actor.usuario_cod);
+      const por = { cod: yo, nombre: nombreDe(actor) };
+      const dest = Number(entrega.entregaCod);
+      await tiempoReal.publicar(session, { tipo: "lote", accion: "recepcion", tareas: [], por, fecha: new Date().toISOString() }, { usuarios: [dest, yo], accesoTotal: true });
+      await this.#crearAvisos(session, [dest], { tipo: "recepcion", modulo: null, registroId: null, texto: textoDeRecepcion(por.nombre, entrega.numero), por });
+    });
+
   /**
-   * Cambió quién accede a una tarea. antes y despues: códigos de quienes tenían permiso antes y ahora. Quien lo gana recibe un aviso;
-   * y quienes ganan o pierden acceso (y los dueños) actualizan su pantalla.
+   * Cambió quién accede a una tarea. antes y despues: códigos de quienes tenían permiso antes y ahora. Quien lo gana recibe un aviso; a quien le
+   * cambian el nivel de permisos o le quitan el acceso también (cambios: lo que devuelve cambiosDePermisos). Quienes ganan o pierden acceso
+   * (y los dueños) actualizan su pantalla.
    */
-  permisos = (session, { actor, m, fila, antes, despues, restringida }) =>
+  permisos = (session, { actor, m, fila, antes, despues, restringida, cambios = [] }) =>
     this.#seguro("permisos", async () => {
       const id = Number(fila.id);
       const yo = Number(actor.usuario_cod);
@@ -75,8 +86,17 @@ export default class TurnosNotificaciones {
       const duenios = [fila.usuariocrear_id, fila.usuariorecibetur_id].filter((c) => c != null).map(Number);
       const nuevos = despues.filter((c) => !antes.includes(c) && c !== yo && !duenios.includes(c));
       const afectados = [...new Set([...antes, ...despues, ...duenios, yo])];
-      await tiempoReal.publicar(session, { tipo: "tarea", modulo: m.clave, id, accion: "permisos", por, fecha: new Date().toISOString() }, restringida ? { usuarios: afectados, roles: [1] } : { todos: true });
+      await tiempoReal.publicar(session, { tipo: "tarea", modulo: m.clave, id, accion: "permisos", por, fecha: new Date().toISOString() }, restringida ? { usuarios: afectados, accesoTotal: true } : { todos: true });
       if (nuevos.length) await this.#crearAvisos(session, nuevos, { tipo: "permisos", modulo: m.clave, registroId: id, texto: textoDeCompartida(por.nombre, m.singular, id), por });
+
+      // A quien ya tenía acceso y le cambiaron el nivel (por ejemplo de «Solo lectura» a «Colaborador»): se le dice cuál es el nuevo.
+      const aQuien = (c) => c !== yo && !duenios.includes(c);
+      for (const c of cambios.filter((x) => x.tipo === "persona" && x.antesPermisos && x.despuesPermisos && aQuien(x.id))) {
+        await this.#crearAvisos(session, [c.id], { tipo: "permisos", modulo: m.clave, registroId: id, texto: textoDePermisosCambiados(por.nombre, m.singular, id, `tienes el nivel «${c.despues}»`), por });
+      }
+      // A quien le quitaron el acceso (solo si la tarea sigue restringida: si se abrió a todos, nadie pierde nada).
+      const quitados = restringida ? antes.filter((c) => !despues.includes(c) && aQuien(c)) : [];
+      if (quitados.length) await this.#crearAvisos(session, quitados, { tipo: "permisos", modulo: m.clave, registroId: id, texto: textoDeAccesoQuitado(por.nombre, m.singular, id), por });
     });
 
   // ── Avisos de una persona ────────────────────────────────────────────────────────────────────────────────────────────

@@ -6,10 +6,11 @@ import TurnosNotificaciones from "./turnos.notificaciones.service.js";
 import TurnosTiempoReal from "./turnos.tiempoReal.service.js";
 import { adaptarFilas, conOpciones, errorHttp, exigirPermisoDeTarea, idValido, modulo } from "./turnos.registros.service.js";
 import { ESTADO, MODULOS } from "../utils/turnosModulos.js";
-import { NOMBRE_ROL, construirAlcance, permiteAlcance, puedeDarPermisosA } from "../utils/turnosPermisos.js";
+import { construirAlcance, permiteAlcance, puedeDarPermisosA } from "../utils/turnosPermisos.js";
+import { nombresDeRoles } from "./turnos.rolesEmpresa.js";
 import { ETIQUETA_PERMISO, PERMISOS_TAREA, PLANTILLAS, esDuenio, normalizarPermisos, plantillaDe, puedeAbrirATodos, puedeCompartir } from "../utils/turnosAcceso.js";
 import { clave, limpiarNombre } from "../utils/turnosAdmin.js";
-import { construirEvento } from "../utils/turnosHistorial.js";
+import { cambiosDePermisos, construirEvento } from "../utils/turnosHistorial.js";
 import { puedeVerRegistro } from "../utils/turnosRegistros.js";
 import * as q from "../querys/turnos.colaboracion.query.js";
 import { conPermiso as consultaConPermiso } from "../querys/turnos.avisos.query.js";
@@ -48,6 +49,7 @@ export default class TurnosColaboracionService {
     const filas = await datos.filas(session, q.equipos, [usuario.permisos.has("tareas.acceso_total") ? null : yo]);
     const integrantes = filas.length ? await datos.filas(session, q.miembros, [filas.map((e) => Number(e.id))]) : [];
     const personas = await datos.filas(session, q.personasConRol);
+    const nombresRol = await nombresDeRoles(session);
     return {
       equipos: filas.map((e) => ({
         id: Number(e.id),
@@ -61,7 +63,7 @@ export default class TurnosColaboracionService {
       })),
       candidatos: personas
         .filter((p) => Number(p.cod) !== yo && puedeDarPermisosA(usuario.permisos, p.rol_id))
-        .map((p) => ({ cod: Number(p.cod), usuario: p.usuario, nombre: nombreDe(p), rol_id: p.rol_id, rol: NOMBRE_ROL[p.rol_id] })),
+        .map((p) => ({ cod: Number(p.cod), usuario: p.usuario, nombre: nombreDe(p), rol_id: p.rol_id, rol: nombresRol.get(Number(p.rol_id)) })),
     };
   };
 
@@ -72,9 +74,10 @@ export default class TurnosColaboracionService {
     const nombre = this.#nombre(body.nombre);
     const propios = await datos.filas(session, q.equiposDelJefe, [yo]);
     if (propios.some((e) => clave(e.nombre) === clave(nombre))) throw errorHttp(409, "Ya tienes un equipo con ese nombre.");
+    const nombresRol = await nombresDeRoles(session);
     await base.transaccion(session, async (con) => {
       const { id } = await datos.una(con, q.insertarEquipo, [yo, nombre]);
-      if (body.miembros !== undefined) await this.#fijarMiembros(con, usuario, id, body.miembros);
+      if (body.miembros !== undefined) await this.#fijarMiembros(con, usuario, id, body.miembros, nombresRol);
       await this.#auditar(con, usuario, "equipo_crear", { equipo_id: Number(id), nombre, miembros: (body.miembros ?? []).length });
     });
     return this.equipos(session, usuarioCod);
@@ -83,6 +86,7 @@ export default class TurnosColaboracionService {
   /** body: { nombre?, activo?, miembros?: [cod] } (los miembros se reemplazan por la lista). */
   equipoEditar = async (session, usuarioCod, id, body = {}) => {
     const usuario = await turnos.exigirPermiso(session, usuarioCod, "equipos.gestionar");
+    const nombresRol = await nombresDeRoles(session);
     await base.transaccion(session, async (con) => {
       const e = await this.#equipoPropio(con, usuario, id);
       const nombre = body.nombre === undefined ? e.nombre : this.#nombre(body.nombre);
@@ -93,7 +97,7 @@ export default class TurnosColaboracionService {
       if (body.activo !== undefined && typeof body.activo !== "boolean") throw errorHttp(400, "«activo» debe ser verdadero o falso.");
       const estado = body.activo === undefined ? e.estado : body.activo ? 1 : 0;
       await datos.ejecutar(con, q.actualizarEquipo, [e.id, nombre, estado]);
-      if (body.miembros !== undefined) await this.#fijarMiembros(con, usuario, e.id, body.miembros);
+      if (body.miembros !== undefined) await this.#fijarMiembros(con, usuario, e.id, body.miembros, nombresRol);
       await this.#auditar(con, usuario, "equipo_editar", { equipo_id: Number(e.id), antes: { nombre: e.nombre, activo: e.estado === 1 }, despues: { nombre, activo: estado === 1 }, miembros: body.miembros?.length ?? null });
     });
     return this.equipos(session, usuarioCod);
@@ -231,6 +235,7 @@ export default class TurnosColaboracionService {
     const quitadosPorCascada = cascada.map((f) => ({ tipo: f.tipo, id: f.id, nombre: previas.get(par(f))?.nombre ?? "(ya no existe)" }));
     const conPermisoAntes = (await datos.filas(session, consultaConPermiso, [m.clave, Number(fila.id)])).map((r) => Number(r.cod));
 
+    let concesionesDespues = [];
     await base.transaccion(session, async (con) => {
       await datos.ejecutar(con, q.borrarConcesiones, [m.clave, Number(fila.id)]);
       if (body.restringida) {
@@ -239,14 +244,15 @@ export default class TurnosColaboracionService {
       } else {
         await datos.ejecutar(con, q.abrir, [m.clave, Number(fila.id)]);
       }
-      const despues = body.restringida ? await this.#concesiones(con, m.clave, Number(fila.id)) : [];
+      concesionesDespues = body.restringida ? await this.#concesiones(con, m.clave, Number(fila.id)) : [];
       await base.insertAuditoria(con, {
         usuarioCod: yo, rolId: usuario.rol_id, accion: "permisos", modulo: m.clave, registroId: Number(fila.id),
-        detalle: { restringida: { antes: permisos.restringida, despues: body.restringida }, concesiones: { antes: this.#paraAuditoria(antes), despues: this.#paraAuditoria(despues) }, ...(quitadosPorCascada.length ? { quitados_por_cascada: quitadosPorCascada } : {}) },
+        detalle: { restringida: { antes: permisos.restringida, despues: body.restringida }, concesiones: { antes: this.#paraAuditoria(antes), despues: this.#paraAuditoria(concesionesDespues) }, ...(quitadosPorCascada.length ? { quitados_por_cascada: quitadosPorCascada } : {}) },
       });
     });
     const conPermisoDespues = body.restringida ? (await datos.filas(session, consultaConPermiso, [m.clave, Number(fila.id)])).map((r) => Number(r.cod)) : [];
-    notificaciones.permisos(session, { actor: usuario, m, fila, antes: conPermisoAntes, despues: conPermisoDespues, restringida: body.restringida });
+    const cambios = cambiosDePermisos(this.#paraAuditoria(antes), this.#paraAuditoria(concesionesDespues));
+    notificaciones.permisos(session, { actor: usuario, m, fila, antes: conPermisoAntes, despues: conPermisoDespues, restringida: body.restringida, cambios });
     return { ...(await this.acceso(session, usuarioCod, claveModulo, id)), quitados_por_cascada: quitadosPorCascada };
   };
 
@@ -260,7 +266,9 @@ export default class TurnosColaboracionService {
     for (const m of Object.values(MODULOS)) {
       const crudas = (await registros.compartidasConmigo(session, m, yo)).filter((f) => puedeVerRegistro(alcance, f.zona_id));
       if (crudas.length === 0) continue;
-      const filas = await adaptarFilas(session, m, crudas, usuario);
+      const porRevisar = new Map(crudas.map((f) => [Number(f.id), f.compartida_por_revisar === true]));
+      // «por_revisar_compartida»: me la compartieron y todavía no la he abierto ni marcado como revisada (bloquea cerrar sesión).
+      const filas = (await adaptarFilas(session, m, crudas, usuario)).map((f) => ({ ...f, por_revisar_compartida: porRevisar.get(Number(f.id)) === true }));
       salida.push({ clave: m.clave, total: filas.length, filas });
       total += filas.length;
     }
@@ -295,7 +303,7 @@ export default class TurnosColaboracionService {
     for (const c of definicion.campos.filter((x) => x.tipo === "catalogo")) {
       if (!catalogos[c.catalogo]) catalogos[c.catalogo] = new Map((await registros.catalogo(session, c.catalogo)).map((r) => [Number(r.id), r.nombre]));
     }
-    const ctx = { usuarios: new Map(nombres.map((n) => [Number(n.cod), n.nombre ?? n.usuario])), catalogos };
+    const ctx = { usuarios: new Map(nombres.map((n) => [Number(n.cod), n.nombre ?? n.usuario])), catalogos, tarea: { modulo: m.clave, id: Number(fila.id) } };
     const eventos = filas.map((f) => construirEvento(f, definicion, ctx));
     return { modulo: m.clave, id: Number(fila.id), total: eventos.length, eventos };
   };
@@ -327,7 +335,7 @@ export default class TurnosColaboracionService {
     return e;
   };
 
-  #fijarMiembros = async (con, usuario, equipoId, lista) => {
+  #fijarMiembros = async (con, usuario, equipoId, lista, nombresRol = new Map()) => {
     if (!Array.isArray(lista)) throw errorHttp(400, "Indica la lista de miembros (puede ir vacía).");
     if (lista.length > MAX_MIEMBROS) throw errorHttp(400, `Un equipo admite hasta ${MAX_MIEMBROS} personas.`);
     const cods = [...new Set(lista.map(Number))];
@@ -337,7 +345,7 @@ export default class TurnosColaboracionService {
       const p = personas.find((x) => Number(x.cod) === c);
       if (!p) throw errorHttp(400, "Una de las personas no existe, está inactiva o no tiene rol en Entrega de turnos.");
       if (c === Number(usuario.usuario_cod)) throw errorHttp(400, "No hace falta incluirte en tu propio equipo.");
-      if (!puedeDarPermisosA(usuario.permisos, p.rol_id)) throw errorHttp(400, `${nombreDe(p)} no es una de tus personas a cargo (${NOMBRE_ROL[p.rol_id]}).`);
+      if (!puedeDarPermisosA(usuario.permisos, p.rol_id)) throw errorHttp(400, `${nombreDe(p)} no es una de tus personas a cargo (${nombresRol.get(Number(p.rol_id)) ?? `Rol ${p.rol_id}`}).`);
     }
     await datos.ejecutar(con, q.borrarMiembros, [equipoId]);
     for (const c of cods) await datos.ejecutar(con, q.insertarMiembro, [equipoId, c]);
@@ -363,6 +371,7 @@ export default class TurnosColaboracionService {
   #candidatos = async (session, { usuario }, fila) => {
     const yo = Number(usuario.usuario_cod);
     const personas = (await datos.filas(session, q.personasConRol)).filter((p) => Number(p.cod) !== yo && !esDuenio(fila, Number(p.cod)) && puedeDarPermisosA(usuario.permisos, p.rol_id));
+    const nombresRol = await nombresDeRoles(session);
     const [asignaciones, zonas] = personas.length
       ? await Promise.all([datos.filas(session, q.asignacionesDe, [personas.map((p) => Number(p.cod))]), base.getZonasConSecciones(session)])
       : [[], []];
@@ -372,8 +381,19 @@ export default class TurnosColaboracionService {
     const equipos = (await datos.filas(session, q.equipos, [usuario.permisos.has("tareas.acceso_total") ? null : yo])).filter((e) => e.estado === 1);
     const integrantes = equipos.length ? await datos.filas(session, q.miembros, [equipos.map((e) => Number(e.id))]) : [];
     return {
-      personas: conZona.map((p) => ({ cod: Number(p.cod), usuario: p.usuario, nombre: nombreDe(p), rol_id: p.rol_id, rol: NOMBRE_ROL[p.rol_id] })),
-      equipos: equipos.map((e) => ({ id: Number(e.id), nombre: e.nombre, miembros: integrantes.filter((i) => Number(i.equipo_id) === Number(e.id)).length })),
+      personas: conZona.map((p) => ({ cod: Number(p.cod), usuario: p.usuario, nombre: nombreDe(p), rol_id: p.rol_id, rol: nombresRol.get(Number(p.rol_id)) })),
+      // `integrantes`: las personas del equipo a las que se les puede dar permiso en esta tarea (activas, a cargo de quien comparte y con acceso a la zona):
+      // la pantalla las usa para elegir el permiso de cada una por separado en lugar de uno solo para todo el equipo.
+      equipos: equipos.map((e) => {
+        const delEquipo = integrantes.filter((i) => Number(i.equipo_id) === Number(e.id));
+        const elegibles = delEquipo.map((i) => conZona.find((p) => Number(p.cod) === Number(i.cod))).filter(Boolean);
+        return {
+          id: Number(e.id),
+          nombre: e.nombre,
+          miembros: delEquipo.length,
+          integrantes: elegibles.map((p) => ({ cod: Number(p.cod), usuario: p.usuario, nombre: nombreDe(p), rol_id: p.rol_id, rol: nombresRol.get(Number(p.rol_id)) })),
+        };
+      }),
     };
   };
 

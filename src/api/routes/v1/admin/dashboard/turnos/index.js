@@ -4,6 +4,7 @@ import validator from "../../../../../middleware/validator.js";
 import schema from "./access/schema.js";
 import * as controllers from "./access/index.js";
 import { uploadFirma } from "../../../../../../middleware/uploadFirma.js";
+import { uploadCatalogoExcel, MAX_CATALOGO_BYTES } from "../../../../../../middleware/uploadCatalogoExcel.js";
 import { responseError } from "../../../../../../helpers/api.response.js";
 
 const router = Router();
@@ -50,11 +51,22 @@ export default function () {
   // Informe de tareas (Mi turno): mis pendientes por módulo, los pendientes de la zona (números del menú) y la revisión de tareas recibidas.
   router.get("/mi-turno", controllers.miTurno);
   router.get("/pendientes", controllers.pendientes);
-  router.post("/revisadas", controllers.marcarRevisadas);
+  router.post("/revisadas", controllers.marcarRevisadas); // { zona_id } o { todas: true }
+  router.get("/por-revisar", controllers.porRevisar); // recibidas sin revisar (de cualquier zona): bloquean el cierre de sesión
 
   // Transferir turno: quién puede recibir en la zona y confirmación de la entrega (puede repartirse entre varias personas).
   router.get("/transferir/destinatarios", controllers.destinatarios);
   router.post("/transferir", controllers.transferir);
+
+  // Consultas: búsqueda de tareas en todos los módulos (texto, estado, fechas, quién la creó, zona, turno…).
+  router.get("/consultas", controllers.consultar);
+
+  // Entregas enviadas y recibidas (solo las propias).
+  router.get("/entregas", controllers.entregasListar);
+  router.get("/entregas/por-confirmar", controllers.entregasPorConfirmar); // antes de /entregas/:id
+  router.get("/entregas/:id", controllers.entregaDetalle);
+  router.post("/entregas/:id/confirmar", controllers.entregaConfirmar); // quien recibió el turno confirma la recepción
+  router.get("/entregas/:id/informe", controllers.entregaInforme); // informe diario de la entrega, con las firmas ya puestas
 
   // Informe diario (Excel): descarga cuando se quiera, marcas de qué tareas entran y los informes guardados al transferir el turno.
   router.get("/informe-diario", controllers.descargarInforme);
@@ -96,8 +108,27 @@ export default function () {
   router.put("/admin/parametros/:id", controllers.adminParametroEditar);
   router.put("/admin/usuarios/:cod/asignaciones", controllers.adminAsignaciones);
   router.put("/admin/perfiles/:codperfil/rol", controllers.adminPerfilRol);
+  router.post("/admin/roles", controllers.adminRolCrear);
+  router.put("/admin/roles/:id", controllers.adminRolEditar);
+  router.delete("/admin/roles/:id", controllers.adminRolEliminar);
   router.get("/admin/permisos", controllers.adminPermisosListar);
   router.put("/admin/permisos", controllers.adminPermisosGuardar);
   router.post("/admin/permisos/restablecer", controllers.adminPermisosRestablecer);
+  // Catálogo de activos: lo que ofrecen los formularios y su administración (importar el Excel, ver y activar/desactivar subestaciones).
+  router.get("/catalogo/subestaciones", controllers.catalogoSubestaciones);
+  router.get("/catalogo/elementos", controllers.catalogoElementos);
+  router.get("/admin/catalogo", controllers.adminCatalogo);
+  router.get("/admin/catalogo/subestaciones/:id/activos", controllers.adminCatalogoActivos);
+  router.put("/admin/catalogo/subestaciones/:id/estado", controllers.adminCatalogoEstado);
+  router.post(
+    "/admin/catalogo/importar",
+    (req, res, next) =>
+      uploadCatalogoExcel.single("archivo")(req, res, (err) => {
+        if (!err) return next();
+        const mensaje = err.code === "LIMIT_FILE_SIZE" ? `El archivo pesa más de ${MAX_CATALOGO_BYTES / 1024 / 1024} MB.` : err.code === "TIPO" ? "El catálogo debe ser un archivo Excel .xlsx." : "No se pudo leer el archivo del catálogo.";
+        return responseError(200, mensaje, 400, res);
+      }),
+    controllers.adminCatalogoImportar,
+  );
   return router;
 }

@@ -25,6 +25,32 @@ Un jefe de turno puede invitar a otro jefe (de la misma zona) con la plantilla *
 equipo o personas. Cada persona o equipo guarda **quién lo agregó**: quien colabora solo cambia lo que él agregó, el responsable cambia todo, y al quitar a una persona también se quita a quienes ella agregó
 (se informa). Qué roles pueden invitar a cuáles se edita en Configuración → Permisos por rol («A quién puede dar permisos»; de fábrica el jefe invita a jefes y operadores). Prueba: `probar_sesion.mjs`.
 
+### Confirmación de recepción del turno (nuevo)
+
+`13_recepcion.sql` (después de `01_crear_tablas.sql`): agrega a la entrega `informe_id` (el informe diario generado al transferir) y `recibida_en` (cuándo confirmó quien recibe).
+Idempotente. **Es opcional correrlo a mano**: el backend agrega las dos columnas solo la primera vez que se usa la empresa.
+Qué hace: al transferir el turno el informe diario sale con quien recibe «Pendiente de recibir»; cada persona que recibe confirma en Entregas → Recibidas y el informe se rehace
+con su nombre, fecha, hora y firma (la de su perfil; sin firma guardada igual se confirma y el informe lo dice). Junto al Excel se guarda `<informe>.xlsx.datos.json`, la copia de
+lo que se dibujó, para rehacerlo sin volver a consultar las tareas. Solo quien entregó descarga el informe firmado (desde Entregas → Enviadas): quien recibe confirma, no lo descarga.
+Prueba: `node scripts/entrega_turnos/probar_recepcion.mjs` (base de pruebas con zona, sección, turno «TARDE» y al menos 2 jefes de turno y un operador).
+
+### Catálogo de activos y carga inicial de una empresa (nuevo)
+
+`14_catalogo_activos.sql` (después de `01_crear_tablas.sql`): tablas `SphaerAI_turnos_subestacion` (cada una en una sección = sector eléctrico) y `SphaerAI_turnos_activo`
+(circuitos, líneas y transformadores de la subestación). Idempotente y **opcional a mano**: el backend crea las tablas la primera vez que se importa.
+Se llena desde **Configuración → Catálogo de activos** (sube el Excel «Catálogo de activos»; crea las zonas y secciones que falten; se puede repetir sin duplicar).
+Los formularios de registros lo ofrecen como ayuda: subestación (primero las de la sección del turno), y circuito/línea o elemento de la subestación escrita. Se sigue pudiendo
+escribir otro valor. Qué campos lo usan: la propiedad `activo` en `src/utils/turnosModulos.js`.
+Prueba: `CATALOGO_XLSX=/ruta/Catalogo.xlsx node scripts/entrega_turnos/probar_catalogo.mjs` (base de pruebas).
+
+`15_regiones_secciones.sql`: secciones donde se ofrece cada región (tabla `SphaerAI_turnos_region_seccion`, también opcional a mano). Se configura en Configuración → Regiones; al importar el catálogo se ligan
+solas las regiones cuyo nombre es el departamento de las subestaciones de cada sección (revisa el resultado: p. ej. una subestación de Sucre dentro de Córdoba Sur liga SUCRE a esa sección).
+Mientras ninguna región esté ligada se ofrecen todas; desde que alguna se liga, cada región solo se ofrece en las zonas de sus secciones.
+
+`cargar_afinia.mjs` deja una empresa lista desde cero con dos Excel (lista de personal del Centro de Control y catálogo de activos): `--limpiar` borra lo operativo de turnos y las personas
+con rol de turnos que no son Responsable COR; crea un rol y un perfil por cargo; crea a cada persona (usuario = cédula, contraseña inicial = cédula); e importa el catálogo.
+Sin `--aplicar` solo muestra lo que haría. Los Excel no se guardan en el repositorio (traen cédulas y correos). Haz una copia de la base antes de usar `--limpiar`.
+
 ### Avisos y tiempo real (nuevo)
 
 `09_avisos.sql` (después de `08_colaboracion.sql`): tabla de notificaciones (avisos). Sin ejecutarlo, todo funciona igual pero no se guardan las notificaciones (los eventos en vivo sí llegan).
@@ -38,6 +64,38 @@ las pantallas abiertas se actualizan solas; se ve quién está mirando o editand
   En nginx: `proxy_buffering off; proxy_read_timeout 3600s; proxy_http_version 1.1;` en esa ruta (el servidor ya envía `X-Accel-Buffering: no` y un latido cada 25 s).
   Si el proxy acumula, las notificaciones llegan tarde o en bloque; el resto del módulo no se afecta.
 - Con **varias instancias del backend**, los eventos y la presencia viajan por Redis (canal `turnos:eventos`, claves `turnos:presencia:*`): usa el mismo Redis del `.env`. Sin Redis funciona, pero solo entre las personas conectadas a la misma instancia.
+
+### Roles dinámicos (nuevo)
+
+Los roles ya no son 4 fijos. Nacen los 4 de siempre (ids 1 a 4: Responsable COR, Jefe de turno COR, Operador MT y Operador Descargo; **de fábrica**, no se pueden eliminar, sí renombrar) y desde Configuración → **Roles** se pueden crear más,
+renombrar, cambiarles la descripción y eliminar los creados. Un rol nuevo (id 5 en adelante) puede **empezar con los permisos de otro rol** o sin ninguno; después se ajusta en «Permisos por rol» (que muestra una columna por rol y una casilla
+«a quién puede dar permisos» por cada rol) y se asigna a un perfil en «Perfiles y roles». No se puede eliminar un rol que algún perfil use (el mensaje dice cuáles); al eliminarlo se borran sus permisos y las casillas que otros roles tenían sobre él.
+
+- Tabla `"SphaerAI_turnos_rol"` (`11_roles.sql`; el backend la crea sola la primera vez que se crea un rol, y también quita el límite «rol_id entre 1 y 4» de `perfil_rol` y `rol_permiso` que traían las versiones anteriores del paquete).
+  Sin la tabla todo funciona con los 4 de fábrica. Rutas: `POST /admin/roles`, `PUT /admin/roles/:id`, `DELETE /admin/roles/:id` (todas con `admin.editar`).
+- Un rol creado no tiene «permisos de fábrica»: todo lo que tiene queda guardado. **«Restablecer valores de fábrica»** solo afecta a los 4 de fábrica.
+- Lo que antes dependía del número del rol ahora se decide por permisos: el aviso en vivo a quien ve todas las tareas usa `tareas.acceso_total` (de fábrica, el Responsable COR), no «rol 1»; el nombre del rol sale de la tabla; el rol 1 sigue sin poder quitarse la Configuración.
+  Quien recibe un turno debe tener el mismo rol que quien lo entrega, también con roles nuevos.
+- Pruebas: `probar_roles.mjs` (24 comprobaciones) y las reglas puras en `src/utils/turnosRoles.js` y `turnosPermisos.js`.
+
+### Todo lo del turno y constancia de lo finalizado (nuevo)
+
+Dos permisos nuevos, editables en Configuración → Permisos por rol (de fábrica: Responsable COR y Jefe de turno; no requieren script SQL):
+
+- **`turno.reportar_todo` · «Reportar y transferir todo lo del turno»**: en el Informe diario y en Transferir turno la persona puede incluir, además de lo suyo, las tareas
+  pendientes de la zona que otra persona **creó desde que inició el turno** (`desde`, máximo 24 h atrás) y **nadie tiene a cargo**, siempre que sean **abiertas**. Lo que ya estaba pendiente antes del turno no entra: es historia de la zona, no lo hecho en este turno. No entran las que ya tiene otra persona ni las restringidas de otra persona
+  (esas se transfieren solo con su propio permiso, por «compartidas conmigo»). Se pide con `todas=1` en `GET /mi-turno` y `GET /informe-diario`, o `todas: true` en `POST /transferir`.
+  Para que una tarea de otra persona salga en el informe hay que marcarla (`POST /informe-diario/marcas`, con `desde`), que con este permiso también aplica a ellas.
+- **`turno.constancia` · «Dejar constancia de lo finalizado en el turno»**: suma las tareas **finalizadas** desde el inicio del turno (`desde`, máximo 24 h atrás) solo para la trazabilidad.
+  En el Excel salen con **fondo verde claro** (más una leyenda); en la transferencia quedan en `entrega_detalle` de cada entrega y en `detalle.constancias` de la auditoría, **sin cambiar el estado ni el responsable**
+  de la tarea. En el historial de la tarea aparece «Quedó como constancia en la entrega del turno». Se pide con `constancia=1` / `constancia: true`.
+
+Pedir cualquiera de los dos sin el permiso responde 403. Prueba: `probar_turno_completo.mjs`; reglas puras: `src/utils/turnosAlcanceTurno.js`.
+
+### Permisos de una tarea ya creada: avisos e historial (nuevo)
+
+Al cambiar quién accede a una tarea (`PUT .../acceso`) el historial muestra cada cambio como «Persona: Solo lectura → Colaborador» (o «Sin acceso → …» / «… → Sin acceso») y a quien le cambian el nivel o le quitan el acceso le llega un aviso, igual que a quien se le comparte.
+Al compartir con un equipo se puede elegir el permiso de **cada integrante** por separado: `candidatos.equipos[].integrantes` trae las personas del equipo que se pueden agregar; la pantalla las agrega como personas (si luego se suma alguien al equipo, no recibe acceso solo).
 
 ### Instalación limpia (empresa nueva, sin datos migrados)
 

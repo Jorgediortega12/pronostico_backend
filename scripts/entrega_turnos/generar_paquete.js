@@ -28,7 +28,7 @@ const T = (n) => `"${P}${n}"`;
 // Novedades, Esquemas suplementarios, Transferencias de carga y ET Transferencias están desactivados en el original y no se migran.
 const MODULOS = [
   { legacy: "et_seccionamientos", nuevo: "eventos", titulo: "Eventos" },
-  { legacy: "transferencias_zonas", nuevo: "transferencias", titulo: "Transferencias de zona" },
+  { legacy: "transferencias_zonas", nuevo: "transferencias", titulo: "Transferencia por zona" },
   { legacy: "rtu_perturbadas", nuevo: "rtu_perturbadas", titulo: "RTU perturbadas" },
   { legacy: "et_sobrecargas", nuevo: "sobrecargas", titulo: "Sobrecargas" },
   { legacy: "et_actuaciones", nuevo: "actuaciones", titulo: "Actuaciones" },

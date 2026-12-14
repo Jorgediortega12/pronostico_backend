@@ -6,6 +6,9 @@
 //   requerido: obligatorio al crear y editar. soloFinalizar: se pide al finalizar (no al crear ni al editar).
 //   lista: aparece en el listado. filtro: se puede filtrar el listado por este campo (catalogo/seleccion).
 //   sugerencias: el formulario ofrece los valores ya usados (los catálogos de Oracle se escriben a mano en la entrega 1).
+//   activo: el campo ofrece el catálogo de activos de la empresa (Configuración → Catálogo de activos): "subestacion", "circuito" (circuitos y líneas)
+//     o "elemento" (circuitos, líneas y transformadores). activoDe: clave del campo «subestacion» del mismo formulario; con ella solo se ofrecen los
+//     activos de la subestación escrita. Es una ayuda: se sigue pudiendo escribir otro valor.
 //   opciones: lista fija de una selección ({ valor, etiqueta }).
 //   opcionesDe: lista de una selección que sale de la base de la empresa al consultar:
 //     { fuente: "secciones" }                          las secciones activas (se guardan como en el original: "Bolivar")
@@ -43,9 +46,9 @@ export const MODULOS = Object.freeze({
     campos: [
       REGION,
       { clave: "incidencia", etiqueta: "Incidencia", tipo: "entero", requerido: true, lista: true },
-      texto("subestacion", "Subestación", 50, { sugerencias: true }),
-      texto("circuito", "Circuito/Línea", 50, { sugerencias: true }),
-      texto("elemento", "Elemento", 50),
+      texto("subestacion", "Subestación", 50, { sugerencias: true, activo: "subestacion" }),
+      texto("circuito", "Circuito/Línea", 50, { sugerencias: true, activo: "circuito", activoDe: "subestacion" }),
+      texto("elemento", "Elemento", 50, { sugerencias: true, activo: "elemento", activoDe: "subestacion" }),
       FECHA_INICIAL,
       FECHA_FINAL,
       OBSERVACIONES,
@@ -56,7 +59,7 @@ export const MODULOS = Object.freeze({
   transferencias: modulo({
     clave: "transferencias",
     tabla: '"SphaerAI_turnos_transferencias"',
-    titulo: "Transferencias de zona",
+    titulo: "Transferencia por zona",
     singular: "Transferencia",
     informe: { orden: 1, bloque: "TRANSFERENCIAS DE CARGA", agruparPor: { campo: "origenregistro", fuente: "secciones", titulo: "TRANSFERENCIAS" }, columnas: ["circuitoa", "cargatransferidamva", "porcentage", "circuitob", "fecha_inicio", "fecha_final", "estado", "motivo"], cabeceras: { cargatransferidamva: "MW" } },
     estados: { 1: "VIGENTE", 2: "FINALIZADA" },
@@ -64,10 +67,10 @@ export const MODULOS = Object.freeze({
     fechaFin: "fecha_final",
     campos: [
       { clave: "origenregistro", etiqueta: "Sección", tipo: "seleccion", opcionesDe: { fuente: "secciones" }, requerido: true, lista: true, filtro: true },
-      texto("circuitoa", "Cto transferido", 500, { sugerencias: true }),
+      texto("circuitoa", "Cto transferido", 500, { sugerencias: true, activo: "circuito" }),
       { clave: "cargatransferidamva", etiqueta: "MW", tipo: "numero", requerido: true, lista: true },
       { clave: "porcentage", etiqueta: "%", tipo: "entero", requerido: true, lista: true },
-      texto("circuitob", "Cto que recibe", 500, { sugerencias: true }),
+      texto("circuitob", "Cto que recibe", 500, { sugerencias: true, activo: "circuito" }),
       { clave: "fecha_inicio", etiqueta: "Fecha inicio", tipo: "fechahora", requerido: true, lista: true },
       { clave: "fecha_final", etiqueta: "Fecha fin", tipo: "fechahora", soloFinalizar: true, lista: true },
       { clave: "motivo", etiqueta: "Observaciones", tipo: "textoLargo", requerido: true, lista: true },
@@ -80,7 +83,7 @@ export const MODULOS = Object.freeze({
     titulo: "RTU perturbadas",
     singular: "RTU perturbada",
     informe: { orden: 3, bloque: "RTU PERTURBADAS", columnas: ["subestacion", "equipo", "fechainicio", "fechafin", "estado", "observaciones"] },
-    campos: [texto("subestacion", "Subestación", 50, { sugerencias: true }), texto("equipo", "Equipo", 100), FECHA_INICIAL, FECHA_FINAL, OBSERVACIONES],
+    campos: [texto("subestacion", "Subestación", 50, { sugerencias: true, activo: "subestacion" }), texto("equipo", "Equipo", 100), FECHA_INICIAL, FECHA_FINAL, OBSERVACIONES],
   }),
 
   sobrecargas: modulo({
@@ -90,8 +93,8 @@ export const MODULOS = Object.freeze({
     singular: "Sobrecarga",
     informe: { orden: 4, bloque: "GESTIÓN Y SUPERVISIÓN DE SUBESTACIONES", subtitulo: "SOBRECARGAS TRANSFORMADORES Y CIRCUITOS", columnas: ["subestacion", "elemento", "fechainicio", "fechafin", "limite_actual", "limite_referencia", "ciudad_evento_id", "observaciones"] },
     campos: [
-      texto("subestacion", "Subestación", 50, { sugerencias: true }),
-      texto("elemento", "Elemento", 50),
+      texto("subestacion", "Subestación", 50, { sugerencias: true, activo: "subestacion" }),
+      texto("elemento", "Elemento", 50, { sugerencias: true, activo: "elemento", activoDe: "subestacion" }),
       FECHA_INICIAL,
       FECHA_FINAL,
       { clave: "limite_actual", etiqueta: "Límite valor actual", tipo: "entero", requerido: true, lista: true },
@@ -127,8 +130,8 @@ export const MODULOS = Object.freeze({
     singular: "Alarma activa",
     informe: { orden: 6, bloque: "GESTIÓN Y SUPERVISIÓN DE SUBESTACIONES", subtitulo: "ALARMAS ACTIVAS MÁS REPRESENTATIVAS", columnas: ["subestacion", "elemento", "prioridad", "tipo_alarma", "fechainicio", "fechafin", "ciudad_evento_id", "observaciones"] },
     campos: [
-      texto("subestacion", "Subestación", 500, { sugerencias: true }),
-      texto("elemento", "Elemento", 500),
+      texto("subestacion", "Subestación", 500, { sugerencias: true, activo: "subestacion" }),
+      texto("elemento", "Elemento", 500, { sugerencias: true, activo: "elemento", activoDe: "subestacion" }),
       { clave: "prioridad", etiqueta: "Prioridad", tipo: "seleccion", opcionesDe: { fuente: "parametros", tipo: "Prioridad" }, requerido: true, lista: true },
       { clave: "tipo_alarma", etiqueta: "Tipo de alarma", tipo: "seleccion", opcionesDe: { fuente: "parametros", tipo: "Prioridad", dependiente: true }, dependeDe: "prioridad", requerido: true, lista: true },
       FECHA_INICIAL,
@@ -154,7 +157,7 @@ export const MODULOS = Object.freeze({
     singular: "Registro de personal",
     informe: { orden: 8, bloque: "GESTIÓN Y SUPERVISIÓN DE SUBESTACIONES", subtitulo: "PERSONAL EN SUBESTACIÓN SIN CONSIGNACIÓN", columnas: ["subestacion", "nombre", "turno", "fechainicio", "fechafin", "ciudad_evento_id", "observaciones"] },
     campos: [
-      texto("subestacion", "Subestación", 500, { sugerencias: true }),
+      texto("subestacion", "Subestación", 500, { sugerencias: true, activo: "subestacion" }),
       texto("nombre", "Nombre", 500),
       {
         clave: "turno",
@@ -180,7 +183,7 @@ export const MODULOS = Object.freeze({
     titulo: "Hechos relevantes STR y STN",
     singular: "Hecho relevante",
     informe: { orden: 9, bloque: "HECHOS RELEVANTES STR Y STN", columnas: ["subestacion", "elemento", "fechainicio", "fechafin", "ciudad_evento_id", "observaciones"] },
-    campos: [texto("subestacion", "Subestación", 100, { sugerencias: true }), texto("elemento", "Elemento", 100), REGION, FECHA_INICIAL, FECHA_FINAL, OBSERVACIONES],
+    campos: [texto("subestacion", "Subestación", 100, { sugerencias: true, activo: "subestacion" }), texto("elemento", "Elemento", 100, { sugerencias: true, activo: "elemento", activoDe: "subestacion" }), REGION, FECHA_INICIAL, FECHA_FINAL, OBSERVACIONES],
   }),
 
   coordinacion_oms: modulo({
@@ -190,8 +193,8 @@ export const MODULOS = Object.freeze({
     singular: "Coordinación OMS",
     informe: { orden: 10, bloque: "COORDINACIÓN OMS", columnas: ["subestacion", "elemento", "descargo", "fechainicio", "fechafin", "ciudad_evento_id", "observaciones"] },
     campos: [
-      texto("subestacion", "Subestación", 50, { sugerencias: true }),
-      texto("elemento", "Elemento", 50),
+      texto("subestacion", "Subestación", 50, { sugerencias: true, activo: "subestacion" }),
+      texto("elemento", "Elemento", 50, { sugerencias: true, activo: "elemento", activoDe: "subestacion" }),
       texto("descargo", "No. descargo/consignación", 50),
       FECHA_INICIAL,
       FECHA_FINAL,
@@ -247,7 +250,7 @@ export const definicionPublica = (m) => ({
   estados: m.estados,
   fechaInicio: m.fechaInicio ?? null,
   fechaFin: m.fechaFin ?? null,
-  campos: m.campos.map(({ clave, etiqueta, tipo, max, requerido, soloFinalizar, lista, filtro, sugerencias, catalogo, opciones, opcionesPorValor, dependeDe }) => ({
-    clave, etiqueta, tipo, max, requerido: !!requerido, soloFinalizar: !!soloFinalizar, lista: !!lista, filtro: !!filtro, sugerencias: !!sugerencias, catalogo, opciones, opcionesPorValor, dependeDe,
+  campos: m.campos.map(({ clave, etiqueta, tipo, max, requerido, soloFinalizar, lista, filtro, sugerencias, activo, activoDe, catalogo, opciones, opcionesPorValor, dependeDe }) => ({
+    clave, etiqueta, tipo, max, requerido: !!requerido, soloFinalizar: !!soloFinalizar, lista: !!lista, filtro: !!filtro, sugerencias: !!sugerencias, activo, activoDe, catalogo, opciones, opcionesPorValor, dependeDe,
   })),
 });

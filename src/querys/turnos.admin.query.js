@@ -57,6 +57,18 @@ export const insertarRegion = `INSERT INTO "SphaerAI_turnos_ciudad_evento" (nomb
 export const actualizarRegion = `UPDATE "SphaerAI_turnos_ciudad_evento" SET nombre = $2 WHERE id = $1`;
 export const eliminarRegion = `DELETE FROM "SphaerAI_turnos_ciudad_evento" WHERE id = $1`;
 
+// Secciones donde se ofrece cada región al registrar (muchas a muchas). Una región sin secciones se ofrece en todas. La tabla se crea al primer uso
+// (también está en scripts/entrega_turnos/15_regiones_secciones.sql); sin ella, ninguna región tiene secciones.
+export const asegurarRegionSeccion = `
+CREATE TABLE IF NOT EXISTS "SphaerAI_turnos_region_seccion" (
+  region_id   INTEGER NOT NULL REFERENCES "SphaerAI_turnos_ciudad_evento"(id) ON DELETE CASCADE,
+  seccion_id  INTEGER NOT NULL REFERENCES "SphaerAI_turnos_seccion"(id) ON DELETE CASCADE,
+  PRIMARY KEY (region_id, seccion_id)
+)`;
+export const regionesSecciones = `SELECT region_id, seccion_id FROM "SphaerAI_turnos_region_seccion" ORDER BY region_id, seccion_id`;
+export const borrarSeccionesDeRegion = `DELETE FROM "SphaerAI_turnos_region_seccion" WHERE region_id = $1`;
+export const ligarRegionSeccion = `INSERT INTO "SphaerAI_turnos_region_seccion" (region_id, seccion_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`;
+
 // ── Prioridades y tipos de alarma (parámetros) ───────────────────────────────────────────────────────────────────────────
 export const parametroPorId = `SELECT id, nombre, valor, tipo, estado FROM "SphaerAI_turnos_parametro" WHERE id = $1 AND ${TIPOS_PRIORIDAD}`;
 export const parametrosDelTipo = `SELECT id, nombre, valor, estado FROM "SphaerAI_turnos_parametro" WHERE tipo = $1`;

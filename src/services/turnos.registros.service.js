@@ -1,4 +1,5 @@
 import TurnosService from "./turnos.service.js";
+import Logger from "../helpers/logger.js";
 import TurnosModel from "../models/turnos.model.js";
 import TurnosRegistrosModel from "../models/turnos.registros.model.js";
 import TurnosColaboracionModel from "../models/turnos.colaboracion.model.js";
@@ -9,6 +10,7 @@ import { PERMISOS_TAREA, esDuenio, permisosEfectivos, puedeCompartir } from "../
 import { ACCIONES_QUE_MODIFICAN } from "../utils/turnosHistorial.js";
 import { fechaLocalColombia, puedeVerRegistro, resumenErrores, validarCampos, validarRangoFechas, valorInformeDiario } from "../utils/turnosRegistros.js";
 import { leerAreasConsulta } from "../utils/turnosAreas.js";
+import { alcanceDelTurno, bandera } from "../utils/turnosAlcanceTurno.js";
 
 const turnos = TurnosService.getInstance();
 const base = TurnosModel.getInstance();
@@ -187,6 +189,11 @@ export default class TurnosRegistrosService {
     const usados = [...new Set(definiciones.flatMap((m) => m.campos.filter((c) => c.tipo === "catalogo").map((c) => c.catalogo)))];
     const catalogos = {};
     for (const clave of usados) catalogos[clave] = await registros.catalogo(session, clave);
+    // Las regiones dicen en qué secciones se ofrecen (sin secciones: en todas); el formulario filtra por la zona del turno.
+    if (catalogos.ciudad_evento) {
+      const ligas = await registros.regionesSecciones(session);
+      catalogos.ciudad_evento = catalogos.ciudad_evento.map((r) => ({ ...r, secciones: ligas.filter((l) => Number(l.region_id) === Number(r.id)).map((l) => Number(l.seccion_id)) }));
+    }
     return { modulos: definiciones.map(definicionPublica), catalogos };
   };
 
@@ -225,6 +232,8 @@ export default class TurnosRegistrosService {
     const pagina = entre(Number(consulta.pagina), 1, 100000, 1);
 
     const { filas, total } = await registros.listar(session, m, {
+      soloTurno: await this.#soloTurno(session, usuario),
+      turno: consulta.turno ? String(consulta.turno).slice(0, 100) : null,
       zonaId,
       seccionId,
       areas,
@@ -240,10 +249,19 @@ export default class TurnosRegistrosService {
     return { modulo: m.clave, total, pagina, limite, filas: await adaptarFilas(session, m, filas, usuario) };
   };
 
-  obtener = async (session, usuarioCod, clave, id) => {
+  obtener = async (session, usuarioCod, clave, id, { visto = false } = {}) => {
     const m = modulo(clave);
     const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.ver");
     const fila = await this.#existente(session, m, idValido(id), alcance, usuario, "ver");
+    if (visto) {
+      // Abrir una tarea que me compartieron cuenta como revisarla: quien ayuda en una tarea no queda bloqueado por algo que ya vio.
+      try {
+        await registros.asegurarRevision(session);
+        await registros.revisarUnaCompartida(session, m, Number(fila.id), Number(usuario.usuario_cod));
+      } catch (err) {
+        Logger.error(`[turnos.obtener] no se pudo marcar la tarea compartida como vista: ${err.message}`);
+      }
+    }
     return (await adaptarFilas(session, m, [fila], usuario))[0];
   };
 
@@ -397,19 +415,30 @@ export default class TurnosRegistrosService {
   /**
    * Informe de tareas ("Mi turno"): mis pendientes de la zona, módulo por módulo. Son las que creé y nadie ha recibido
    * más las que otra persona me transfirió. consulta: { zona_id }.
+   * Con el permiso «Reportar y transferir todo lo del turno» (consulta.todas) suma las que creó otra persona y nadie tiene a cargo (marcadas
+   * `de_otra_persona`); con «Dejar constancia de lo finalizado» (consulta.constancia, consulta.desde = inicio del turno) suma las finalizadas
+   * (marcadas `constancia`), que no cuentan como pendientes. Sin esas opciones la respuesta es la de siempre.
    */
   miTurno = async (session, usuarioCod, consulta = {}) => {
     const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.ver");
     const zonaId = this.#zonaConsultada(alcance, consulta);
+    const yo = Number(usuario.usuario_cod);
+    const turno = bandera(consulta.todas) || bandera(consulta.constancia) ? alcanceDelTurno(usuario, consulta) : null;
+    const mia = (f) => (f.creador?.cod === yo && !f.receptor) || f.receptor?.cod === yo;
     const salida = [];
-    const resumen = { total: 0, transferidas: 0, por_revisar: 0, informe_diario: 0 };
+    const resumen = { total: 0, transferidas: 0, por_revisar: 0, informe_diario: 0, de_otras: 0, constancias: 0 };
     for (const m of Object.values(MODULOS)) {
-      const filas = await adaptarFilas(session, m, await registros.misTareas(session, m, zonaId, Number(usuario.usuario_cod)), usuario);
-      salida.push({ clave: m.clave, total: filas.length, filas });
-      resumen.total += filas.length;
-      resumen.transferidas += filas.filter((f) => f.transferida).length;
-      resumen.por_revisar += filas.filter((f) => f.por_revisar).length;
-      resumen.informe_diario += filas.filter((f) => f.informediario).length;
+      const crudas = await registros.misTareas(session, m, zonaId, yo, turno?.todas ? { delTurno: true, desde: turno.desde } : {});
+      const pendientes = (await adaptarFilas(session, m, crudas, usuario)).map((f) => ({ ...f, de_otra_persona: !mia(f) }));
+      const finalizadas = turno?.constancia ? await registros.resueltasDelTurno(session, m, zonaId, { desde: turno.desde, visiblePara: turno.visiblePara }) : [];
+      const constancias = (await adaptarFilas(session, m, finalizadas, usuario)).map((f) => ({ ...f, de_otra_persona: false, constancia: true }));
+      salida.push({ clave: m.clave, total: pendientes.length + constancias.length, pendientes: pendientes.length, constancias: constancias.length, filas: [...pendientes, ...constancias] });
+      resumen.total += pendientes.length;
+      resumen.transferidas += pendientes.filter((f) => f.transferida).length;
+      resumen.por_revisar += pendientes.filter((f) => f.por_revisar).length;
+      resumen.informe_diario += pendientes.filter((f) => f.informediario).length;
+      resumen.de_otras += pendientes.filter((f) => f.de_otra_persona).length;
+      resumen.constancias += constancias.length;
     }
     return { zona_id: Array.isArray(zonaId) ? zonaId[0].zonaId : zonaId, resumen, modulos: salida };
   };
@@ -419,12 +448,61 @@ export default class TurnosRegistrosService {
     const { usuario, alcance } = await this.#base(session, usuarioCod, "registros.ver");
     const zonaId = this.#zonaConsultada(alcance, consulta);
     const visiblePara = usuario.permisos.has("tareas.acceso_total") ? null : Number(usuario.usuario_cod);
-    return { zona_id: Array.isArray(zonaId) ? zonaId[0].zonaId : zonaId, pendientes: await registros.pendientesPorModulo(session, Object.values(MODULOS), zonaId, visiblePara) };
+    return { zona_id: Array.isArray(zonaId) ? zonaId[0].zonaId : zonaId, ...(await registros.pendientesPorModulo(session, Object.values(MODULOS), zonaId, visiblePara, await this.#soloTurno(session, usuario))) };
   };
 
-  /** "Marcar tareas como revisadas": todas mis pendientes sin revisar pasan a revisadas. body: { zona_id }. */
+  /** null = ve todos los turnos; si no, el recorte que se aplica a listados y contadores. */
+  #soloTurno = async (session, usuario) => {
+    if (usuario.permisos.has("registros.otros_turnos")) return null;
+    const yo = Number(usuario.usuario_cod);
+    return { turno: await registros.turnoIniciado(session, yo), yo };
+  };
+
+  /**
+   * Tareas que me transfirieron y aún no reviso, de cualquier zona: mientras haya alguna no se puede cerrar sesión (regla del original:
+   * «No puedes cerrar sesión con tareas pendientes por revisar»). Solo cuenta para quien puede revisar; quien no tiene el módulo, el permiso o
+   * las tablas instaladas no tiene nada que revisar y nunca queda bloqueado. { total, modulos: [{ clave, nombre, n }] }.
+   */
+  porRevisarAlSalir = async (session, usuarioCod) => {
+    const vacio = { total: 0, modulos: [] };
+    let usuario;
+    try {
+      ({ usuario } = await this.#base(session, usuarioCod, "tareas.revisar"));
+    } catch (err) {
+      if (err?.statusCode) return vacio; // sin módulo, sin permiso o sin tablas: no hay nada que revisar
+      throw err;
+    }
+    const porModulo = await registros.porRevisarRecibidas(session, Object.values(MODULOS), Number(usuario.usuario_cod));
+    const modulos = Object.values(MODULOS)
+      .map((m) => ({ clave: m.clave, nombre: m.titulo, n: porModulo[m.clave] ?? 0 }))
+      .filter((m) => m.n > 0);
+    return { total: modulos.reduce((s, m) => s + m.n, 0), modulos };
+  };
+
+  /** Marca como revisadas todas las que me transfirieron, de cualquier zona (la opción «marcar todas» al intentar cerrar sesión). */
+  #revisarTodasRecibidas = async (session, usuario) => {
+    await registros.asegurarRevision(session);
+    const porModulo = {};
+    const total = await base.transaccion(session, async (con) => {
+      let suma = 0;
+      for (const m of Object.values(MODULOS)) {
+        // Lo que me transfirieron y lo que me compartieron para ayudar: las dos cosas se revisan antes de salir.
+        const n = (await registros.revisarRecibidas(con, m, Number(usuario.usuario_cod))) + (await registros.revisarCompartidas(con, m, Number(usuario.usuario_cod)));
+        if (n > 0) porModulo[m.clave] = n;
+        suma += n;
+      }
+      if (suma > 0) {
+        await base.insertAuditoria(con, { usuarioCod: Number(usuario.usuario_cod), rolId: usuario.rol_id, accion: "revision", modulo: null, registroId: null, detalle: { masiva: true, todas: true, por_modulo: porModulo } });
+      }
+      return suma;
+    });
+    return { revisadas: total, por_modulo: porModulo };
+  };
+
+  /** "Marcar tareas como revisadas": todas mis pendientes sin revisar pasan a revisadas. body: { zona_id } o { todas: true } (todas las recibidas, de cualquier zona). */
   marcarRevisadas = async (session, usuarioCod, body = {}) => {
     const { usuario, alcance } = await this.#base(session, usuarioCod, "tareas.revisar");
+    if (bandera(body.todas)) return this.#revisarTodasRecibidas(session, usuario);
     const zonaId = this.#zonaConsultada(alcance, body);
     const porModulo = {};
     const total = await base.transaccion(session, async (con) => {
@@ -444,14 +522,16 @@ export default class TurnosRegistrosService {
     return { revisadas: total, por_modulo: porModulo };
   };
 
-  /** Al abrir una tarea recibida por transferencia queda revisada (si nadie la había revisado). Repetirlo no hace nada. */
+  /** Al abrir una tarea recibida por transferencia o compartida conmigo queda revisada (para mí). Repetirlo no hace nada. */
   revisar = async (session, usuarioCod, clave, id) => {
     const m = modulo(clave);
     const { usuario, alcance } = await this.#base(session, usuarioCod, "tareas.revisar");
     const idn = idValido(id);
     await this.#existente(session, m, idn, alcance, usuario, "ver");
+    await registros.asegurarRevision(session);
     await base.transaccion(session, async (con) => {
-      if (await registros.revisarUna(con, m, idn, Number(usuario.usuario_cod))) {
+      const compartida = await registros.revisarUnaCompartida(con, m, idn, Number(usuario.usuario_cod));
+      if ((await registros.revisarUna(con, m, idn, Number(usuario.usuario_cod))) || compartida) {
         await base.insertAuditoria(con, { usuarioCod: Number(usuario.usuario_cod), rolId: usuario.rol_id, accion: "revision", modulo: m.clave, registroId: idn, detalle: {} });
       }
     });

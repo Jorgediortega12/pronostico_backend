@@ -21,6 +21,9 @@ const SOLO_ROL_1 = Object.freeze([1]);
 
 export const ROLES = Object.freeze([1, 2, 3, 4]);
 
+/** Los 4 roles con que nace el módulo (ids 1 a 4). Desde Configuración se pueden crear más roles (ids siguientes); estos no se pueden eliminar. */
+export const ROLES_DE_FABRICA = Object.freeze(ROLES.map((id) => ({ id, nombre: NOMBRE_ROL[id] })));
+
 /** Grupos en que se muestran los permisos en la pantalla de Configuración. */
 export const GRUPOS_PERMISO = Object.freeze({
   registros: "Registros (eventos y tareas)",
@@ -42,12 +45,16 @@ export const CATALOGO_PERMISOS = Object.freeze([
   { clave: "registros.crear", grupo: "registros", etiqueta: "Crear registros", descripcion: "Registrar eventos y tareas nuevas.", roles: TODOS },
   { clave: "registros.editar", grupo: "registros", etiqueta: "Editar registros", descripcion: "Cambiar los datos de un registro abierto.", roles: TODOS },
   { clave: "registros.finalizar", grupo: "registros", etiqueta: "Finalizar registros", descripcion: "Cerrar un registro con su fecha de fin.", roles: TODOS },
+  { clave: "registros.otros_turnos", grupo: "registros", etiqueta: "Ver tareas de otros turnos", descripcion: "Ver en los listados las tareas creadas en cualquier turno. Sin este permiso solo ve las del turno que inició, las que creó o tiene a cargo y las que le compartieron.", roles: TODOS },
   { clave: "registros.anular", grupo: "registros", etiqueta: "Anular (eliminar) registros", descripcion: "Anular un registro. Solo se deshace con «Volver a habilitar».", roles: SOLO_ROL_1 },
   { clave: "registros.habilitar", grupo: "registros", etiqueta: "Volver a habilitar registros", descripcion: "Dejar de nuevo pendiente un registro resuelto o anulado.", roles: SOLO_ROL_1 },
   { clave: "tareas.revisar", grupo: "turno", etiqueta: "Revisar tareas recibidas", descripcion: "Marcar como revisadas las tareas que le transfirieron.", roles: TODOS },
   { clave: "turno.varias_zonas", grupo: "turno", etiqueta: "Trabajar en varias zonas y secciones", descripcion: "Al iniciar el turno elige varias zonas y secciones y cambia entre ellas sin volver a iniciar el turno.", roles: ROLES_1_Y_2 },
   { clave: "turno.transferir", grupo: "turno", etiqueta: "Transferir turno", descripcion: "Pasar sus tareas a otra persona al terminar el turno.", roles: TODOS },
   { clave: "entregas.ver", grupo: "turno", etiqueta: "Ver entregas", descripcion: "Consultar las entregas de turno hechas.", roles: TODOS },
+  { clave: "entregas.ver_todas", grupo: "turno", etiqueta: "Ver todas las entregas", descripcion: "Ver las entregas de otras personas en las zonas donde puede operar, no solo las que envió o recibió. Requiere «Ver entregas».", roles: SOLO_ROL_1 },
+  { clave: "turno.reportar_todo", grupo: "turno", etiqueta: "Reportar y transferir todo lo del turno", descripcion: "Incluir en el informe diario y en la transferencia las tareas abiertas que otra persona creó en la zona desde que inició su turno y que nadie tiene a cargo (no solo las que creó o tiene a cargo). No toca las que ya están a cargo de alguien más.", roles: ROLES_1_Y_2 },
+  { clave: "turno.constancia", grupo: "turno", etiqueta: "Dejar constancia de lo finalizado en el turno", descripcion: "Incluir en el informe diario y en la transferencia las tareas ya finalizadas, solo para que quede la trazabilidad (salen con fondo verde claro y no cambian de responsable).", roles: ROLES_1_Y_2 },
   { clave: "consultas.ver", grupo: "informes", etiqueta: "Consultas", descripcion: "Usar las consultas del módulo.", roles: TODOS },
   { clave: "informe.generar", grupo: "informes", etiqueta: "Generar el informe diario", descripcion: "Generar el informe diario y decidir qué tareas entran en él.", roles: ROLES_1_Y_2 },
   { clave: "informe.historico", grupo: "informes", etiqueta: "Ver el histórico de informes", descripcion: "Descargar informes diarios ya generados.", roles: ROLES_1_Y_2 },
@@ -69,6 +76,36 @@ export const CATALOGO_PERMISOS = Object.freeze([
 /** permiso -> roles que lo tienen de fábrica (la forma en que se definía antes de poder editarlo). */
 export const PERMISOS = Object.freeze(Object.fromEntries(CATALOGO_PERMISOS.map((p) => [p.clave, p.roles])));
 
+/**
+ * Un permiso que existe: está en el catálogo o es «a quién puede dar permisos» de algún rol (compartir_con.<id>), porque los roles se pueden crear
+ * desde la pantalla y cada uno trae su propia casilla.
+ */
+export const esPermisoConocido = (clave) => clave in PERMISOS || /^compartir_con\.\d+$/.test(String(clave));
+
+/**
+ * El catálogo para un conjunto de roles ([{ id, nombre }]): lo mismo que CATALOGO_PERMISOS pero con una casilla «A quién puede dar permisos» por
+ * cada rol existente, con su nombre actual. De fábrica, un rol creado después no la tiene marcada para nadie.
+ */
+export const catalogoDePermisos = (roles = ROLES_DE_FABRICA) => {
+  const compartir = roles.map((r) => ({
+    clave: `compartir_con.${r.id}`,
+    grupo: "compartir_con",
+    etiqueta: r.nombre,
+    descripcion: `Puede darle permisos sobre una tarea a alguien con el rol «${r.nombre}».`,
+    roles: PERMISOS[`compartir_con.${r.id}`] ?? [],
+  }));
+  const salida = [];
+  let puestos = false;
+  for (const p of CATALOGO_PERMISOS) {
+    if (p.grupo !== "compartir_con") salida.push(p);
+    else if (!puestos) {
+      salida.push(...compartir);
+      puestos = true;
+    }
+  }
+  return salida;
+};
+
 export const tienePermiso = (rolId, permiso) => PERMISOS[permiso]?.includes(Number(rolId)) ?? false;
 export const permisosDeRol = (rolId) => Object.keys(PERMISOS).filter((p) => tienePermiso(rolId, p));
 
@@ -88,44 +125,54 @@ export const permisosPorDefecto = (rolId) => new Set(permisosDeRol(rolId));
 export const resolverPermisos = (rolId, ajustes = []) => {
   const efectivos = permisosPorDefecto(rolId);
   for (const a of ajustes) {
-    if (Number(a.rol_id) !== Number(rolId) || !(a.permiso in PERMISOS)) continue;
+    if (Number(a.rol_id) !== Number(rolId) || !esPermisoConocido(a.permiso)) continue;
     if (a.permitido) efectivos.add(a.permiso);
     else efectivos.delete(a.permiso);
   }
   return efectivos;
 };
 
-/** { rolId: [claves...] } con lo que tiene cada rol hoy. */
-export const matrizEfectiva = (ajustes = []) => Object.fromEntries(ROLES.map((r) => [r, [...resolverPermisos(r, ajustes)]]));
+/** { rolId: [claves...] } con lo que tiene cada rol hoy. `roles`: los ids de los roles que existen (por defecto, los 4 de fábrica). */
+export const matrizEfectiva = (ajustes = [], roles = ROLES) => Object.fromEntries(roles.map((r) => [r, [...resolverPermisos(r, ajustes)]]));
 
-/** La matriz que mandó la pantalla ({ "1": [claves], ... }) -> sus diferencias contra lo de fábrica, listas para guardar. */
-export const diferenciasContraFabrica = (matriz) => {
+/**
+ * La matriz que mandó la pantalla ({ "1": [claves], ... }) -> sus diferencias contra lo de fábrica, listas para guardar.
+ * `roles`: ids de los roles que existen; `claves`: los permisos que existen (catalogoDePermisos). Un rol creado después parte sin permisos de fábrica,
+ * así que todo lo que tiene queda guardado.
+ */
+export const diferenciasContraFabrica = (matriz, roles = ROLES, claves = Object.keys(PERMISOS)) => {
   const filas = [];
-  for (const rol of ROLES) {
+  for (const rol of roles) {
     const tiene = new Set(matriz[rol]);
-    for (const p of Object.keys(PERMISOS)) {
-      const defecto = PERMISOS[p].includes(rol);
+    for (const p of claves) {
+      const defecto = (PERMISOS[p] ?? []).includes(rol);
       if (tiene.has(p) !== defecto) filas.push({ rol_id: rol, permiso: p, permitido: tiene.has(p) });
     }
   }
   return filas;
 };
 
-/** Valida la matriz completa. Devuelve { matriz } normalizada (sin repetidos, en el orden del catálogo) o { error }. */
-export const validarMatriz = (matriz) => {
+/**
+ * Valida la matriz completa para los roles que existen (`roles`: [{ id, nombre }], por defecto los 4 de fábrica).
+ * Devuelve { matriz } normalizada (sin repetidos, en el orden del catálogo) o { error }.
+ */
+export const validarMatriz = (matriz, roles = ROLES_DE_FABRICA) => {
   if (!matriz || typeof matriz !== "object" || Array.isArray(matriz)) return { error: "Falta la matriz de permisos." };
+  const catalogo = catalogoDePermisos(roles);
+  const claves = new Set(catalogo.map((c) => c.clave));
   const salida = {};
-  for (const rol of ROLES) {
+  for (const r of roles) {
+    const rol = r.id;
     const lista = matriz[rol] ?? matriz[String(rol)];
-    if (!Array.isArray(lista)) return { error: `Falta la lista de permisos del rol ${rol}.` };
-    for (const p of lista) if (!(p in PERMISOS)) return { error: `El permiso «${String(p).slice(0, 40)}» no existe.` };
+    if (!Array.isArray(lista)) return { error: `Falta la lista de permisos del rol «${r.nombre}».` };
+    for (const p of lista) if (!claves.has(p)) return { error: `El permiso «${String(p).slice(0, 40)}» no existe.` };
     const tiene = new Set(lista);
     if (rol === 1) for (const p of BLOQUEADOS_ROL_1) tiene.add(p);
     if (!tiene.has("registros.ver")) {
       const sobran = REQUIEREN_VER.filter((p) => tiene.has(p));
-      if (sobran.length) return { error: `${NOMBRE_ROL[rol]}: para poder ${sobran.map((p) => CATALOGO_PERMISOS.find((c) => c.clave === p).etiqueta.toLowerCase()).join(", ")} también debe poder ver registros.` };
+      if (sobran.length) return { error: `${r.nombre}: para poder ${sobran.map((p) => catalogo.find((c) => c.clave === p).etiqueta.toLowerCase()).join(", ")} también debe poder ver registros.` };
     }
-    salida[rol] = CATALOGO_PERMISOS.map((c) => c.clave).filter((c) => tiene.has(c));
+    salida[rol] = catalogo.map((c) => c.clave).filter((c) => tiene.has(c));
   }
   return { matriz: salida };
 };
@@ -177,6 +224,21 @@ export const finDelTurno = (turno, ahora = new Date()) => {
   const finMin = aMinutos(turno.hora_fin);
   const dias = finMin > minAhora ? 0 : 1;
   return new Date(inicioDia + dias * DIA_MS + finMin * 60000 - DESFASE_MS);
+};
+
+/**
+ * Instante en que empezó el turno que está en curso en `ahora` (hora de Colombia, UTC-5 todo el año): la última vez que el reloj marcó `hora_inicio`.
+ * AMANECIDA a las 03:00 empezó a las 22:00 del día anterior; MAÑANA a las 09:00 empezó a las 06:00 de ese mismo día.
+ */
+export const inicioDelTurno = (turno, ahora = new Date()) => {
+  const DESFASE_MS = -5 * 3600 * 1000;
+  const DIA_MS = 86400000;
+  const local = ahora.getTime() + DESFASE_MS;
+  const inicioDia = Math.floor(local / DIA_MS) * DIA_MS;
+  const minAhora = Math.floor((local - inicioDia) / 60000);
+  const iniMin = aMinutos(turno.hora_inicio);
+  const dias = iniMin <= minAhora ? 0 : -1;
+  return new Date(inicioDia + dias * DIA_MS + iniMin * 60000 - DESFASE_MS);
 };
 
 // ── Alcance por zona y sección ────────────────────────────────────────────────────────────────────────────────────────

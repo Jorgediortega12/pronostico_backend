@@ -6,7 +6,8 @@ import { conOpciones, capitalizar } from "./turnos.registros.service.js";
 import { MODULOS, moduloPorClave } from "../utils/turnosModulos.js";
 import { permiteAlcance } from "../utils/turnosPermisos.js";
 import { fechaLocalColombia } from "../utils/turnosRegistros.js";
-import { construirInformeExcel, fechaParaExcel } from "../utils/turnosInformeExcel.js";
+import { alcanceDelTurno, desdeDelTurno } from "../utils/turnosAlcanceTurno.js";
+import { construirInformeExcel, fechaParaExcel, datosAJson, datosDeJson } from "../utils/turnosInformeExcel.js";
 import { claveEmpresa, rutaInforme, guardarArchivo, leerArchivo } from "../utils/turnosArchivos.js";
 
 const turnos = TurnosService.getInstance();
@@ -18,6 +19,8 @@ const errorHttp = (statusCode, message, extra = {}) => Object.assign(new Error(m
 const idONull = (v) => (v == null || v === "" || Number(v) === 0 ? null : Number(v));
 const nombreDe = (u) => [u.pnombre, u.snombre, u.papellido, u.sapellido].filter(Boolean).join(" ").trim() || u.usuario;
 const MAX_MARCAS = 500;
+const NOTA_PENDIENTE = "Pendiente de recibir";
+const SUFIJO_COPIA = ".datos.json";
 
 /** "2026-11-20T15:30:00" -> "20/11/2026 15:30". */
 const fechaLegible = (local) => {
@@ -49,6 +52,8 @@ const celda = (m, clave, fila) => {
 
 /**
  * Informe diario de operación: las tareas pendientes de la zona que están a cargo de quien lo genera y marcadas «A informe diario».
+ * Con el permiso «Reportar y transferir todo lo del turno» también las que creó otra persona y nadie tiene a cargo; con «Dejar constancia
+ * de lo finalizado» suma las tareas finalizadas desde el inicio del turno, que salen con fondo verde claro solo como trazabilidad.
  * Se descarga cuando se quiere, y se genera y guarda automáticamente al transferir el turno (roles que deciden sobre el informe).
  */
 export default class TurnosInformeService {
@@ -59,7 +64,8 @@ export default class TurnosInformeService {
   }
 
   /**
-   * Genera el Excel. opciones: { zona_id, receptores: [cod] (quienes reciben el turno; vacío = sin indicar), almacenar }.
+   * Genera el Excel. opciones: { zona_id, receptores: [cod] (quienes reciben el turno; vacío = sin indicar), almacenar,
+   *   todas (lo del turno aunque no lo haya creado), constancia (suma las finalizadas), desde (inicio del turno, ISO) }.
    * Devuelve { buffer, nombre, id (si se guardó) }.
    */
   generar = async (session, usuarioCod, opciones = {}, ahora = new Date()) => {
@@ -70,46 +76,58 @@ export default class TurnosInformeService {
     const yo = Number(ctx.usuario.usuario_cod);
     const fechaLocal = fechaLocalColombia(ahora);
 
-    const secciones = await this.#secciones(session, zonaId, yo);
+    const turno = alcanceDelTurno(ctx.usuario, opciones, ahora);
+    const { secciones, constancias } = await this.#secciones(session, zonaId, yo, turno);
     const receptores = [...new Set((opciones.receptores ?? []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
     const personas = await informes.personas(session, [yo, ...receptores]);
     const entrega = personas.find((p) => Number(p.cod) === yo);
     const quienesRecibe = receptores.map((c) => personas.find((p) => Number(p.cod) === c)).filter(Boolean);
 
     const zona = ctx.alcance.zonas.find((z) => z.id === zonaId);
-    const buffer = await construirInformeExcel({
+    const datos = {
       titulo: "INFORME DIARIO DE OPERACIÓN",
       meta: `Zona: ${zona?.nombre ?? "Sin asignar"} · Generado: ${fechaLegible(fechaLocal)} · Entrega: ${entrega ? nombreDe(entrega) : "—"}`,
       secciones,
+      constancias,
+    };
+    // Quien recibe firma al CONFIRMAR la recepción (ver actualizarRecepcion): al generar el informe cada persona sale "pendiente de recibir".
+    const recibe = quienesRecibe.length
+      ? quienesRecibe.map((p) => ({ nombre: nombreDe(p), firma: null, nota: NOTA_PENDIENTE }))
+      : [{ nombre: "", firma: null }];
+    const buffer = await construirInformeExcel({
+      ...datos,
       entrega: { nombre: entrega ? nombreDe(entrega) : "", firma: entrega ? await leerArchivo(entrega.firma_imagen) : null },
-      recibe: {
-        nombre: quienesRecibe.map(nombreDe).join(", "),
-        firma: quienesRecibe.length === 1 ? await leerArchivo(quienesRecibe[0].firma_imagen) : null, // con varias personas no hay una sola firma
-      },
+      recibe,
     });
 
     const { nombre } = rutaInforme({ session, usuarioCod: yo, fechaLocal });
-    const id = opciones.almacenar ? (await this.guardar(session, yo, buffer, ahora)).id : null;
-    return { buffer, nombre, id };
+    // Copia de lo dibujado (sin firmas) para rehacer el informe cuando alguien confirme la recepción.
+    const copia = { datos, entregaCod: yo };
+    const id = opciones.almacenar ? (await this.guardar(session, yo, buffer, ahora, copia)).id : null;
+    return { buffer, nombre, id, copia };
   };
 
   /** Guarda un informe ya generado en la carpeta de la empresa y lo registra en el histórico de quien lo generó. */
-  guardar = async (session, usuarioCod, buffer, ahora = new Date()) => {
+  guardar = async (session, usuarioCod, buffer, ahora = new Date(), copia = null) => {
     const yo = Number(usuarioCod);
     const { nombre, relativa } = rutaInforme({ session, usuarioCod: yo, fechaLocal: fechaLocalColombia(ahora) });
     await guardarArchivo(relativa, buffer);
+    if (copia) await guardarArchivo(`${relativa}${SUFIJO_COPIA}`, Buffer.from(datosAJson(copia), "utf8"));
     const fila = await informes.insertarInforme(session, yo, relativa);
     return { id: Number(fila.id), nombre };
   };
 
   /**
-   * Marca o desmarca tareas para el informe diario. body: { marcas: [{ modulo, id, incluir }] }.
-   * Solo sobre tareas a tu cargo; si alguna ya no lo está se avisa y no se cambia ninguna.
+   * Marca o desmarca tareas para el informe diario. body: { marcas: [{ modulo, id, incluir }], desde? }.
+   * Solo sobre tareas a tu cargo (y, con «Reportar y transferir todo lo del turno», las abiertas que otra persona creó desde `desde`, el inicio del turno);
+   * si alguna ya no lo está se avisa y no se cambia ninguna.
    */
   marcar = async (session, usuarioCod, body = {}) => {
     const ctx = await turnos.baseDeUsuario(session, usuarioCod);
     this.#exigir(ctx, "informe.generar");
     const yo = Number(ctx.usuario.usuario_cod);
+    const permisos = ctx.usuario.permisos;
+    const opcionesMarca = { ajenas: permisos.has("turno.reportar_todo"), desde: desdeDelTurno(body.desde) };
     const lista = body.marcas;
     if (!Array.isArray(lista) || lista.length === 0) throw errorHttp(400, "No hay cambios para guardar.");
     if (lista.length > MAX_MARCAS) throw errorHttp(400, `Puedes cambiar hasta ${MAX_MARCAS} tareas a la vez.`);
@@ -128,7 +146,7 @@ export default class TurnosInformeService {
     const resultado = await base.transaccion(session, async (con) => {
       let n = 0;
       for (const c of cambios) {
-        if (!(await informes.marcarInforme(con, c.m, c.incluir, yo, c.id))) throw errorHttp(409, "Una tarea ya no está a tu cargo. Actualiza la lista e inténtalo de nuevo.");
+        if (!(await informes.marcarInforme(con, c.m, c.incluir, yo, c.id, opcionesMarca))) throw errorHttp(409, "Una tarea ya no está a tu cargo. Actualiza la lista e inténtalo de nuevo.");
         n++;
       }
       await base.insertAuditoria(con, {
@@ -165,21 +183,70 @@ export default class TurnosInformeService {
     return { buffer, nombre: fila.ruta.split("/").pop() };
   };
 
+  /**
+   * Rehace el informe de una transferencia con el estado actual de quienes reciben: a cada persona que ya confirmó se le pone su firma
+   * (si tiene guardada una en su perfil), la fecha y la hora; las demás siguen "pendiente de recibir". Sobrescribe el mismo archivo.
+   * Devuelve false si el informe no se puede rehacer (es anterior a este cambio y no guardó su copia, o ya no está el archivo).
+   */
+  actualizarRecepcion = async (session, informeId) => {
+    const fila = await informes.informePorId(session, Number(informeId));
+    if (!fila || !String(fila.ruta).startsWith(`${claveEmpresa(session)}/`)) return false;
+    const crudo = await leerArchivo(`${fila.ruta}${SUFIJO_COPIA}`);
+    if (!crudo) return false;
+    const { datos, entregaCod } = datosDeJson(crudo.toString("utf8"));
+    const receptores = await informes.receptoresDeInforme(session, Number(informeId));
+    if (receptores.length === 0) return false;
+    const [entrega] = await informes.personas(session, [Number(entregaCod)]);
+    const recibe = [];
+    for (const r of receptores) {
+      if (!r.recibida) {
+        recibe.push({ nombre: nombreDe(r), firma: null, nota: NOTA_PENDIENTE });
+        continue;
+      }
+      const firma = await leerArchivo(r.firma_imagen);
+      recibe.push({ nombre: nombreDe(r), firma, nota: `Recibido el ${fechaLegible(r.recibida)}${firma ? "" : " · sin firma registrada"}` });
+    }
+    const buffer = await construirInformeExcel({
+      ...datos,
+      entrega: { nombre: entrega ? nombreDe(entrega) : "", firma: entrega ? await leerArchivo(entrega.firma_imagen) : null },
+      recibe,
+    });
+    await guardarArchivo(fila.ruta, buffer);
+    return true;
+  };
+
+  /** Contenido de un informe guardado, sin revisar de quién es: quien llama ya comprobó que puede verlo (por ejemplo, es parte de la entrega). */
+  abrirPorId = async (session, informeId) => {
+    const fila = await informes.informePorId(session, Number(informeId));
+    if (!fila || !String(fila.ruta).startsWith(`${claveEmpresa(session)}/`)) throw errorHttp(404, "El informe no existe.");
+    const buffer = await leerArchivo(fila.ruta);
+    if (!buffer) throw errorHttp(404, "El archivo del informe ya no está disponible.");
+    return { buffer, nombre: fila.ruta.split("/").pop() };
+  };
+
   // ── internos ──────────────────────────────────────────────────────────────────────────────────────────────────────
   #exigir = ({ usuario }, permiso) => {
     if (!usuario.permisos.has(permiso)) throw errorHttp(403, "No tienes permiso para esta acción.");
   };
 
   /** Bloques del informe en el orden del original, con una tabla por región o sección donde corresponde. */
-  #secciones = async (session, zonaId, yo) => {
+  #secciones = async (session, zonaId, yo, turno = {}) => {
+    let constancias = 0;
     const definiciones = Object.values(MODULOS).filter((m) => m.informe).sort((a, b) => a.informe.orden - b.informe.orden); // solo los que salen en el informe
     const salida = [];
     for (const def of definiciones) {
       const m = await conOpciones(session, def);
-      const filas = await registros.misTareas(session, m, zonaId, yo, { soloInforme: true, ascendente: true });
+      const pendientes = await registros.misTareas(session, m, zonaId, yo, { soloInforme: true, ascendente: true, delTurno: turno.todas === true, desde: turno.desde });
+      const resueltas = turno.constancia ? await registros.resueltasDelTurno(session, m, zonaId, { desde: turno.desde, visiblePara: turno.visiblePara ?? null }) : [];
+      constancias += resueltas.length;
+      const filas = [...pendientes, ...resueltas.map((f) => ({ ...f, __constancia: true }))];
       const cabecera = (clave) => m.informe.cabeceras?.[clave] ?? (clave === "estado" ? "Estado" : m.campos.find((c) => c.clave === clave).etiqueta);
       const cabeceras = m.informe.columnas.map(cabecera);
-      const aFilas = (lista) => lista.map((f) => m.informe.columnas.map((c) => celda(m, c, f)));
+      const aFilas = (lista) =>
+        lista.map((f) => {
+          const valores = m.informe.columnas.map((c) => celda(m, c, f));
+          return f.__constancia ? { valores, constancia: true } : valores;
+        });
 
       let tablas;
       const agrupar = m.informe.agruparPor;
@@ -199,6 +266,6 @@ export default class TurnosInformeService {
       }
       salida.push({ bloque: m.informe.bloque, subtitulo: m.informe.subtitulo, tablas });
     }
-    return salida;
+    return { secciones: salida, constancias };
   };
 }

@@ -1,8 +1,10 @@
 import TurnosService from "../../../../../../../services/turnos.service.js";
 import TurnosRegistrosService from "../../../../../../../services/turnos.registros.service.js";
 import TurnosEntregasService from "../../../../../../../services/turnos.entregas.service.js";
+import TurnosConsultasService from "../../../../../../../services/turnos.consultas.service.js";
 import TurnosInformeService from "../../../../../../../services/turnos.informe.service.js";
 import TurnosPerfilService from "../../../../../../../services/turnos.perfil.service.js";
+import TurnosCatalogoService from "../../../../../../../services/turnos.catalogo.service.js";
 import TurnosAdminService from "../../../../../../../services/turnos.admin.service.js";
 import TurnosPermisosService from "../../../../../../../services/turnos.permisos.service.js";
 import TurnosColaboracionService from "../../../../../../../services/turnos.colaboracion.service.js";
@@ -10,6 +12,7 @@ import TurnosNotificaciones from "../../../../../../../services/turnos.notificac
 import TurnosTiempoReal from "../../../../../../../services/turnos.tiempoReal.service.js";
 import Logger from "../../../../../../../helpers/logger.js";
 import { SuccessResponse, InternalError, responseError } from "../../../../../../../helpers/api.response.js";
+import { bandera } from "../../../../../../../utils/turnosAlcanceTurno.js";
 
 const service = TurnosService.getInstance();
 
@@ -74,7 +77,7 @@ export const listarRegistros = async (req, res) => {
 
 export const obtenerRegistro = async (req, res) => {
   try {
-    return SuccessResponse(res, await registros.obtener(req.user.session, usuario(req), req.params.modulo, req.params.id), "Registro");
+    return SuccessResponse(res, await registros.obtener(req.user.session, usuario(req), req.params.modulo, req.params.id, { visto: true }), "Registro");
   } catch (err) {
     return errorRegistro(res, err, "turnos.registros.obtener");
   }
@@ -145,9 +148,20 @@ export const pendientes = async (req, res) => {
   }
 };
 
+export const porRevisar = async (req, res) => {
+  try {
+    return SuccessResponse(res, await registros.porRevisarAlSalir(req.user.session, usuario(req)), "Tareas por revisar");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.porRevisar");
+  }
+};
+
 export const marcarRevisadas = async (req, res) => {
   try {
-    return SuccessResponse(res, await registros.marcarRevisadas(req.user.session, usuario(req), req.body), "Tareas marcadas como revisadas");
+    const resultado = await registros.marcarRevisadas(req.user.session, usuario(req), req.body);
+    // Revisar todo lo que me enviaron es haberlo recibido: las entregas quedan confirmadas.
+    const recepciones = await entregas.confirmarRevisadas(req.user.session, usuario(req));
+    return SuccessResponse(res, { ...resultado, recepciones_confirmadas: recepciones }, "Tareas marcadas como revisadas");
   } catch (err) {
     return errorRegistro(res, err, "turnos.marcarRevisadas");
   }
@@ -155,7 +169,9 @@ export const marcarRevisadas = async (req, res) => {
 
 export const revisarRegistro = async (req, res) => {
   try {
-    return SuccessResponse(res, await registros.revisar(req.user.session, usuario(req), req.params.modulo, req.params.id), "Registro revisado");
+    const registro = await registros.revisar(req.user.session, usuario(req), req.params.modulo, req.params.id);
+    await entregas.confirmarRevisadas(req.user.session, usuario(req)); // si era lo último que faltaba de una entrega, queda recibida
+    return SuccessResponse(res, registro, "Registro revisado");
   } catch (err) {
     return errorRegistro(res, err, "turnos.registros.revisar");
   }
@@ -163,6 +179,7 @@ export const revisarRegistro = async (req, res) => {
 
 // ── Transferir turno ───────────────────────────────────────────────────────────────────────────────────────────────────
 const entregas = TurnosEntregasService.getInstance();
+const consultas = TurnosConsultasService.getInstance();
 
 export const destinatarios = async (req, res) => {
   try {
@@ -180,6 +197,55 @@ export const transferir = async (req, res) => {
   }
 };
 
+export const consultar = async (req, res) => {
+  try {
+    return SuccessResponse(res, await consultas.consultar(req.user.session, usuario(req), req.query), "Consulta de tareas");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.consultas");
+  }
+};
+
+export const entregasListar = async (req, res) => {
+  try {
+    return SuccessResponse(res, { entregas: await entregas.listar(req.user.session, usuario(req), req.query) }, "Entregas");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.entregas");
+  }
+};
+
+export const entregaDetalle = async (req, res) => {
+  try {
+    return SuccessResponse(res, await entregas.detalle(req.user.session, usuario(req), req.params.id), "Entrega");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.entrega");
+  }
+};
+
+export const entregasPorConfirmar = async (req, res) => {
+  try {
+    return SuccessResponse(res, await entregas.porConfirmar(req.user.session, usuario(req)), "Entregas por confirmar");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.entregas.porConfirmar");
+  }
+};
+
+export const entregaConfirmar = async (req, res) => {
+  try {
+    return SuccessResponse(res, await entregas.confirmar(req.user.session, usuario(req), req.params.id), "Recepción confirmada");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.entrega.confirmar");
+  }
+};
+
+/** Informe diario de una entrega (con las firmas de quienes ya confirmaron), para quien entregó o recibió. */
+export const entregaInforme = async (req, res) => {
+  try {
+    return enviarExcel(res, await entregas.informe(req.user.session, usuario(req), req.params.id));
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.entrega.informe");
+  }
+};
+
 // ── Informe diario (Excel) ─────────────────────────────────────────────────────────────────────────────────────────────
 const informe = TurnosInformeService.getInstance();
 const TIPO_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -193,7 +259,8 @@ const enviarExcel = (res, { buffer, nombre }) => {
 
 export const descargarInforme = async (req, res) => {
   try {
-    return enviarExcel(res, await informe.generar(req.user.session, usuario(req), { zona_id: req.query.zona_id }));
+    const { zona_id, todas, constancia, desde } = req.query;
+    return enviarExcel(res, await informe.generar(req.user.session, usuario(req), { zona_id, todas: bandera(todas), constancia: bandera(constancia), desde }));
   } catch (err) {
     return errorRegistro(res, err, "turnos.informe.generar");
   }
@@ -272,6 +339,7 @@ export const quitarFirma = async (req, res) => {
 
 // ── Administración COR ─────────────────────────────────────────────────────────────────────────────────────────────────
 const administracion = TurnosAdminService.getInstance();
+const catalogo = TurnosCatalogoService.getInstance();
 
 /** Una operación de administración: ejecuta fn(session, usuario, req) y responde con la configuración actualizada. */
 const admin = (nombre, mensaje, fn) => async (req, res) => {
@@ -299,6 +367,10 @@ export const adminTipoAlarmaCrear = admin("tipoAlarmaCrear", "Tipo de alarma cre
 export const adminParametroEditar = admin("parametroEditar", "Parámetro actualizado", (s, u, r) => administracion.parametroEditar(s, u, r.params.id, r.body));
 export const adminAsignaciones = admin("asignaciones", "Asignaciones actualizadas", (s, u, r) => administracion.asignacionesEditar(s, u, r.params.cod, r.body));
 export const adminPerfilRol = admin("perfilRol", "Rol del perfil actualizado", (s, u, r) => administracion.perfilRol(s, u, r.params.codperfil, r.body));
+// Roles: se crean, renombran y eliminan desde Configuración → «Roles» (los 4 de fábrica no se eliminan).
+export const adminRolCrear = admin("rolCrear", "Rol creado", (s, u, r) => administracion.rolCrear(s, u, r.body));
+export const adminRolEditar = admin("rolEditar", "Rol actualizado", (s, u, r) => administracion.rolEditar(s, u, r.params.id, r.body));
+export const adminRolEliminar = admin("rolEliminar", "Rol eliminado", (s, u, r) => administracion.rolEliminar(s, u, r.params.id));
 // Permisos por rol (Configuración → «Permisos por rol»): lo que puede hacer cada rol, editable.
 const permisosPorRol = TurnosPermisosService.getInstance();
 export const adminPermisosListar = admin("permisosListar", "Permisos por rol", (s, u) => permisosPorRol.listar(s, u));
@@ -337,7 +409,7 @@ const notificaciones = TurnosNotificaciones.getInstance();
 export const eventosEnVivo = async (req, res) => {
   try {
     const u = await service.usuarioModulo(req.user.session, usuario(req));
-    await tiempoReal.conectar(req.user.session, { cod: u.usuario_cod, rol_id: u.rol_id }, req, res);
+    await tiempoReal.conectar(req.user.session, { cod: u.usuario_cod, rol_id: u.rol_id, acceso_total: u.permisos.has("tareas.acceso_total") }, req, res);
   } catch (err) {
     return handleError(res, err, "turnos.eventos");
   }
@@ -356,3 +428,24 @@ export const avisosListar = colabora("avisos", "Notificaciones", (s, u) => notif
 export const avisosLeidos = colabora("avisosLeidos", "Notificaciones marcadas como leídas", (s, u, r) => notificaciones.marcarLeidos(s, u, r.body?.ids));
 export const presenciaFijar = colabora("presencia", "Presencia", (s, u, r) => colaboracion.presencia(s, u, r.params.modulo, r.params.id, r.body));
 export const presenciaSalir = colabora("presenciaSalir", "Presencia", (s, u, r) => colaboracion.presenciaSalir(s, u, r.params.modulo, r.params.id));
+
+// ── Catálogo de activos (subestaciones, circuitos, líneas y transformadores) ───────────────────────────────────────────────
+/** Opciones para los formularios de registros. */
+export const catalogoSubestaciones = async (req, res) => {
+  try {
+    return SuccessResponse(res, { valores: await catalogo.subestaciones(req.user.session, usuario(req), req.query) }, "Subestaciones del catálogo");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.catalogo.subestaciones");
+  }
+};
+export const catalogoElementos = async (req, res) => {
+  try {
+    return SuccessResponse(res, { valores: await catalogo.elementos(req.user.session, usuario(req), req.query) }, "Activos del catálogo");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.catalogo.elementos");
+  }
+};
+export const adminCatalogo = admin("catalogo", "Catálogo de activos", (s, u, r) => catalogo.admin(s, u, r.query));
+export const adminCatalogoActivos = admin("catalogoActivos", "Activos de la subestación", (s, u, r) => catalogo.activos(s, u, r.params.id));
+export const adminCatalogoImportar = admin("catalogoImportar", "Catálogo importado", (s, u, r) => catalogo.importar(s, u, r.file?.buffer, { empresa: r.body?.empresa }));
+export const adminCatalogoEstado = admin("catalogoEstado", "Subestación actualizada", (s, u, r) => catalogo.subestacionEstado(s, u, r.params.id, r.body?.estado));

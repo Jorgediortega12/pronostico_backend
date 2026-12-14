@@ -58,6 +58,8 @@ const ala = await crear(r1, "alarmas_activas", { subestacion: `SUB-ALA-${TAG}`, 
 const resuelta = await crear(r1, "hechos_relevantes", { subestacion: `SUB-RESUELTA-${TAG}`, elemento: `ELE-R-${TAG}`, ciudad_evento_id: 1, fechainicio: F, observaciones: "ya resuelta" });
 await reg.finalizar(S, r1, "hechos_relevantes", resuelta.id, { turno_id: TARDE, campos: { fechafin: "2026-11-20T12:00" } }, AHORA);
 const ajena = await crear(r3, "rtu_perturbadas", { subestacion: `SUB-AJENA-${TAG}`, equipo: `RTU-AJ-${TAG}`, fechainicio: F, observaciones: "de otra persona" });
+// «Ajena» = la tiene a cargo otra persona (una abierta que nadie tiene a cargo la puede marcar quien reporta todo lo del turno: ver probar_turno_completo.mjs).
+await q(`UPDATE "SphaerAI_turnos_rtu_perturbadas" SET usuariorecibetur_id = ${otroR1} WHERE id = ${ajena.id}`);
 const archivos = [];
 
 console.log("Permisos");
