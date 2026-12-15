@@ -18,6 +18,12 @@ export default {
     previous_days: Joi.number().integer().min(0).max(15).required(),
   }),
 
+  // Query de GET /performance (rendimiento histórico del modelo MPM)
+  performance: Joi.object({
+    months: Joi.number().integer().min(1).max(12).default(6),
+    cut_day: Joi.number().integer().min(1).max(28).default(1),
+  }),
+
   saveVersion: Joi.object({
     user_id: Joi.any().strip(),
     session_id: Joi.number().integer().required(),

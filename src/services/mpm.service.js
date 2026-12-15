@@ -6,9 +6,27 @@ dotenv.config();
 
 const ML_PORT = parseInt(process.env.DEMANDA_ML_PORT || "8004");
 const ML_TIMEOUT = parseInt(process.env.DEMANDA_ML_TIMEOUT || "120000");
+// El backfill de rendimiento puede tardar un buen rato: margen propio (mínimo 90 s; por defecto 120 s al heredar ML_TIMEOUT) sin tocar el timeout general.
+const ML_PERFORMANCE_TIMEOUT = Math.max(ML_TIMEOUT, 90000);
 const ML_HOSTS = ["127.0.0.1", "localhost"];
 const ML_USER = process.env.DEMANDA_ML_USER || "";
 const ML_PASSWORD = process.env.DEMANDA_ML_PASSWORD || "";
+
+// FastAPI responde errores como {"detail": "texto"} o {"detail": [{"msg": ...}]} (422 de validación).
+// Extrae un mensaje legible; si el cuerpo no es JSON conocido, devuelve el texto crudo.
+const extractErrorMessage = (text) => {
+  try {
+    const detail = JSON.parse(text)?.detail;
+    if (typeof detail === "string" && detail) return detail;
+    if (Array.isArray(detail)) {
+      const msgs = detail.map((d) => (typeof d === "string" ? d : d?.msg)).filter(Boolean);
+      if (msgs.length) return msgs.join("; ");
+    }
+  } catch {
+    // cuerpo no JSON: se usa el texto crudo
+  }
+  return text;
+};
 
 export default class MpmService {
   static instance;
@@ -105,7 +123,7 @@ export default class MpmService {
         clearTimeout(timer);
         if (!res.ok) {
           const text = await res.text();
-          return { success: false, message: redactSecrets(text), statusCode: res.status };
+          return { success: false, message: redactSecrets(extractErrorMessage(text)), statusCode: res.status };
         }
         const data = await res.json();
         return { success: true, data };
@@ -197,6 +215,16 @@ export default class MpmService {
     return this.#callMlApi(
       "GET",
       `/v1/mpm/demand/${year}/${month}/${previousDays}/?database_url=${dbUrl}`,
+    );
+  };
+
+  performance = async (session, months = 6, cutDay = 1) => {
+    const dbUrl = encodeURIComponent(this.#generateDbUrl(session));
+    return this.#callMlApi(
+      "GET",
+      `/v1/mpm/performance/?months=${months}&cut_day=${cutDay}&database_url=${dbUrl}`,
+      null,
+      ML_PERFORMANCE_TIMEOUT,
     );
   };
 

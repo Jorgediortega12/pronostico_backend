@@ -16,6 +16,12 @@ export default function () {
     controllers.getDemand,
   );
 
+  router.get(
+    "/performance",
+    validatorParamsQuery(schema.performance),
+    controllers.performance,
+  );
+
   router.post("/predict", validator(schema.predict), controllers.predict);
 
   router.post("/predict/excel", validator(schema.predict), controllers.predictExcel);
