@@ -41,6 +41,11 @@ export default function () {
     validator(schema.cargarPeriodosxUCPxFecha),
     controllers.cargarPeriodosxUCPxFecha,
   );
+  // Curvas típicas por tipo de día del histórico del mercado (solo lectura).
+  router.get(
+    "/curvasTipicasDemanda/:ucp/:fechainicio/:fechafin",
+    controllers.curvasTipicasDemanda,
+  );
   router.get(
     "/cargarSesion/:codigo",
     validator(schema.buscarVersionSesionCod),
