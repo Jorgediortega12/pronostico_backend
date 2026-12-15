@@ -77,7 +77,44 @@ test("controlador performance: propaga el status del backend", async () => {
   await performanceCtrl({ user: { session }, query: { months: "2", cut_day: "3" } }, res);
   assert.equal(res.statusCode, 422);
   assert.equal(res.body.success, false);
-  assert.ok(String(res.body.message).includes("boom"));
+  assert.equal(res.body.message, "boom");
+});
+
+const errorCase = async (body, status = 422) => {
+  mockFetch((url) =>
+    url.includes("/login")
+      ? json({ access_token: "tok" })
+      : { ok: false, status, json: async () => ({}), text: async () => body },
+  );
+  const res = fakeRes();
+  await performanceCtrl({ user: { session }, query: {} }, res);
+  return res;
+};
+
+test("error del ML: detail string se devuelve como mensaje plano", async () => {
+  const res = await errorCase(JSON.stringify({ detail: "Exception on get_performance: x" }), 500);
+  assert.equal(res.statusCode, 500);
+  assert.equal(res.body.success, false);
+  assert.equal(res.body.message, "Exception on get_performance: x");
+});
+
+test("error del ML: detail lista une los msg", async () => {
+  const res = await errorCase(JSON.stringify({ detail: [{ type: "x", msg: "campo requerido" }, { msg: "valor inválido" }] }));
+  assert.equal(res.statusCode, 422);
+  assert.equal(res.body.message, "campo requerido; valor inválido");
+});
+
+test("error del ML: cuerpo no JSON se conserva crudo", async () => {
+  const res = await errorCase("Bad Gateway", 502);
+  assert.equal(res.statusCode, 502);
+  assert.equal(res.body.message, "Bad Gateway");
+});
+
+test("error del ML: no filtra credenciales", async () => {
+  const res = await errorCase(JSON.stringify({ detail: "fallo conectando postgresql://usr:secreto@host/db" }));
+  assert.ok(!res.body.message.includes("secreto"));
+  const raw = await errorCase("error postgresql://usr:clave123@host/db");
+  assert.ok(!raw.body.message.includes("clave123"));
 });
 
 test("demanda predict acepta enso_phase_by_month", () => {
