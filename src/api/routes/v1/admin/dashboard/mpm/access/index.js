@@ -41,6 +41,24 @@ export const getDemand = async (req, res) => {
   }
 };
 
+export const performance = async (req, res) => {
+  try {
+    const { session } = req.user;
+    // validatorParamsQuery no devuelve los defaults: se aplican aquí.
+    const months = req.query.months !== undefined ? parseInt(req.query.months, 10) : 6;
+    const cutDay = req.query.cut_day !== undefined ? parseInt(req.query.cut_day, 10) : 1;
+    const result = await service.performance(session, months, cutDay);
+    if (!result.success) {
+      Logger.error(`[performance] ML error: ${result.message}`);
+      return responseError(200, result.message, result.statusCode || 422, res);
+    }
+    return SuccessResponse(res, result.data, "Rendimiento MPM obtenido correctamente");
+  } catch (err) {
+    Logger.error(err);
+    return InternalError(res);
+  }
+};
+
 export const predict = async (req, res) => {
   try {
     const { session } = req.user;

@@ -6,6 +6,8 @@ dotenv.config();
 
 const ML_PORT = parseInt(process.env.DEMANDA_ML_PORT || "8004");
 const ML_TIMEOUT = parseInt(process.env.DEMANDA_ML_TIMEOUT || "120000");
+// El backfill de rendimiento puede tardar ~45 s: margen propio sin tocar el timeout general.
+const ML_PERFORMANCE_TIMEOUT = Math.max(ML_TIMEOUT, 90000);
 const ML_HOSTS = ["127.0.0.1", "localhost"];
 const ML_USER = process.env.DEMANDA_ML_USER || "";
 const ML_PASSWORD = process.env.DEMANDA_ML_PASSWORD || "";
@@ -197,6 +199,16 @@ export default class MpmService {
     return this.#callMlApi(
       "GET",
       `/v1/mpm/demand/${year}/${month}/${previousDays}/?database_url=${dbUrl}`,
+    );
+  };
+
+  performance = async (session, months = 6, cutDay = 1) => {
+    const dbUrl = encodeURIComponent(this.#generateDbUrl(session));
+    return this.#callMlApi(
+      "GET",
+      `/v1/mpm/performance/?months=${months}&cut_day=${cutDay}&database_url=${dbUrl}`,
+      null,
+      ML_PERFORMANCE_TIMEOUT,
     );
   };
 
