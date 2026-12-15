@@ -6,6 +6,8 @@ import {
   responseError,
 } from "../../../../../../../helpers/api.response.js";
 
+import { esFechaIso, fechasDelRango } from "../../../../../../../utils/curvasTipicasDemanda.js";
+
 const service = SesionService.getInstance();
 
 export const cargarDatosSesiones = async (req, res) => {
@@ -160,6 +162,41 @@ export const cargarPeriodosxUCPxFecha = async (req, res) => {
   } catch (err) {
     Logger.error(err);
     return InternalError(err);
+  }
+};
+
+// Máximo de días del rango (5 años) para no pedirle a la base una consulta desmedida.
+const MAX_DIAS_CURVAS_TIPICAS = 1830;
+
+export const curvasTipicasDemanda = async (req, res) => {
+  try {
+    const { ucp, fechainicio, fechafin } = req.params;
+    const { session } = req.user;
+    const maxDiasPorTipo =
+      req.query.maxDiasPorTipo === undefined || req.query.maxDiasPorTipo === ""
+        ? null
+        : Number(req.query.maxDiasPorTipo);
+
+    if (!ucp) return responseError(200, "Mercado no proporcionado", 400, res);
+    if (!esFechaIso(fechainicio) || !esFechaIso(fechafin)) {
+      return responseError(200, "Las fechas deben tener el formato AAAA-MM-DD", 400, res);
+    }
+    if (fechainicio > fechafin) {
+      return responseError(200, "La fecha inicial no puede ser posterior a la final", 400, res);
+    }
+    if (fechasDelRango(fechainicio, fechafin).length > MAX_DIAS_CURVAS_TIPICAS) {
+      return responseError(200, `El rango no puede superar ${MAX_DIAS_CURVAS_TIPICAS} días`, 400, res);
+    }
+    if (maxDiasPorTipo !== null && (!Number.isInteger(maxDiasPorTipo) || maxDiasPorTipo < 1 || maxDiasPorTipo > 366)) {
+      return responseError(200, "El máximo de días por tipo debe ser un entero entre 1 y 366", 400, res);
+    }
+
+    const result = await service.curvasTipicasDemanda(ucp, fechainicio, fechafin, maxDiasPorTipo, session);
+    if (!result.success) return responseError(200, result.message, 500, res);
+    return SuccessResponse(res, result.data, result.message);
+  } catch (err) {
+    Logger.error(err);
+    return InternalError(res);
   }
 };
 

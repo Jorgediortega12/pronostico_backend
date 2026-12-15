@@ -228,6 +228,21 @@ export default class SesionModel {
     }
   };
 
+  // Curvas típicas de demanda: filas del histórico y festivos del mercado en el rango (solo lectura).
+  curvasTipicasDemandaDatos = async (ucp, desde, hasta, client) => {
+    try {
+      await client.connect();
+      const filas = await client.query(querys.curvasTipicasDemandaFilas, [ucp, desde, hasta]);
+      const festivos = await client.query(querys.curvasTipicasDemandaFestivos, [ucp, desde, hasta]);
+      return { filas: filas.rows, festivos: festivos.rows.map((r) => r.fecha) };
+    } catch (error) {
+      Logger.error(colors.red("Error sesionModel curvasTipicasDemandaDatos"));
+      throw error;
+    } finally {
+      await client.end();
+    }
+  };
+
   verificarFechaActualizaciondedatos = async (ucp, client) => {
     try {
       await client.connect();

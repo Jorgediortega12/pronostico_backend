@@ -101,6 +101,23 @@ export const cargarPeriodosxUCPxFecha = `
   ORDER BY fecha ASC
 `;
 
+// Curvas típicas de demanda: solo lectura. La fecha sale como texto para no depender de la zona horaria.
+export const curvasTipicasDemandaFilas = `
+  SELECT TO_CHAR(fecha, 'YYYY-MM-DD') AS fecha, estado,
+    p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12,
+    p13, p14, p15, p16, p17, p18, p19, p20, p21, p22, p23, p24
+  FROM actualizaciondatos
+  WHERE LOWER(ucp) = LOWER($1) AND fecha BETWEEN $2 AND $3
+  ORDER BY fecha ASC
+`;
+
+export const curvasTipicasDemandaFestivos = `
+  SELECT DISTINCT TO_CHAR(fecha, 'YYYY-MM-DD') AS fecha
+  FROM festivos
+  WHERE LOWER(ucp) = LOWER($1) AND fecha BETWEEN $2 AND $3
+  ORDER BY 1
+`;
+
 export const verificarFechaActualizaciondedatos = `SELECT * FROM actualizaciondatos WHERE ucp=$1 ORDER BY fecha DESC LIMIT 1`;
 
 // Resuelve mercado (ucp) -> ciudad_id primero (el histórico/pronóstico de
