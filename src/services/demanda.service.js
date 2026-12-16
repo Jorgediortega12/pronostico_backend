@@ -131,10 +131,27 @@ export default class DemandaService {
   // ─── Predict (proxy ML) ─────────────────────────────────────────────────────
 
   predict = async (session, body) => {
-    return this.#callMlApi("/v1/forecast/predict/", {
+    const resp = await this.#callMlApi("/v1/forecast/predict/", {
       ...body,
       database_url: this.#generateDbUrl(session),
     });
+    return this.#completarHistorico(session, body, resp);
+  };
+
+  // El histórico que devuelve el servicio ML sale de la tabla mensual, que puede ir atrasada respecto a la diaria. Aquí se
+  // reemplaza por el histórico completo (solo para mostrar: el pronóstico no cambia).
+  #completarHistorico = async (session, body, resp) => {
+    try {
+      const inicio = new Date(`${String(body?.start_date ?? "").slice(0, 10)}T00:00:00Z`);
+      if (!resp?.success || !resp.data || Number.isNaN(inicio.getTime())) return resp;
+      const filas = await this.#model.getMonthlyDemandBeforeDate(session, inicio.getUTCFullYear(), inicio.getUTCMonth() + 1);
+      if (!filas.length) return resp;
+      resp.data.date_values_for_table = filas.map((r) => `${r.year}-${String(r.month).padStart(2, "0")}-01`);
+      resp.data.demand_values_for_table = filas.map((r) => parseFloat(r.value));
+    } catch (err) {
+      Logger.error(`[predict] no se pudo completar el histórico mensual: ${redactSecrets(err.message)}`);
+    }
+    return resp;
   };
 
   predictExcel = async (session, body) => {

@@ -18,10 +18,31 @@ export const updateMonthlyClimateType = `
   WHERE year = $2 AND month = $3
 `;
 
+// Demanda real mensual anterior a un mes. La tabla mensual se carga aparte y puede ir atrasada respecto a la diaria
+// (PRONOSTICO_demands): los meses que faltan en ella pero ya están COMPLETOS y certificados (txf) en la diaria se suman,
+// para que la gráfica no tenga un hueco entre el último mes cargado y el inicio del pronóstico.
 export const getMonthlyDemandBeforeDate = `
+  WITH diaria AS (
+    SELECT SUM(total)::float AS value,
+           EXTRACT(YEAR FROM fecha)::int AS year,
+           EXTRACT(MONTH FROM fecha)::int AS month
+    FROM "PRONOSTICO_demands"
+    WHERE file_type = 'txf'
+    GROUP BY 2, 3
+    HAVING COUNT(DISTINCT fecha::date) =
+      EXTRACT(DAY FROM (make_date(EXTRACT(YEAR FROM MIN(fecha))::int, EXTRACT(MONTH FROM MIN(fecha))::int, 1)
+                        + INTERVAL '1 month - 1 day'))
+  )
   SELECT value, year, month
   FROM "SphaerAI_monthly_demand"
   WHERE (year < $1) OR (year = $1 AND month < $2)
+  UNION ALL
+  SELECT d.value, d.year, d.month
+  FROM diaria d
+  WHERE ((d.year < $1) OR (d.year = $1 AND d.month < $2))
+    AND NOT EXISTS (
+      SELECT 1 FROM "SphaerAI_monthly_demand" m WHERE m.year = d.year AND m.month = d.month
+    )
   ORDER BY year, month
 `;
 
