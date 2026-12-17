@@ -2,6 +2,7 @@ import SesionModel from "../models/sesion.model.js";
 import Logger from "../helpers/logger.js";
 import colors from "colors";
 import { createConectionPG } from "../helpers/connections.js";
+import { calcularCurvasTipicas } from "../utils/curvasTipicasDemanda.js";
 
 const model = SesionModel.getInstance();
 
@@ -269,6 +270,23 @@ export default class SesionService {
         data: null,
         message: "No se pudieron obtener la actualizacion de datos",
       };
+    }
+  };
+
+  // Curvas típicas de demanda (Actualización de datos): solo lectura, no toca el lote ni la tipicidad guardada.
+  curvasTipicasDemanda = async (ucp, desde, hasta, maxDiasPorTipo, session) => {
+    try {
+      const client = createConectionPG(session);
+      const { filas, festivos } = await model.curvasTipicasDemandaDatos(ucp, desde, hasta, client);
+      const data = calcularCurvasTipicas({ filas, festivos, desde, hasta, maxDiasPorTipo });
+      return {
+        success: true,
+        data: { mercado: ucp, ...data },
+        message: "Curvas típicas obtenidas correctamente",
+      };
+    } catch (error) {
+      Logger.error(colors.red("Error sesionServices curvasTipicasDemanda"));
+      return { success: false, data: null, message: "No se pudieron calcular las curvas típicas" };
     }
   };
 
