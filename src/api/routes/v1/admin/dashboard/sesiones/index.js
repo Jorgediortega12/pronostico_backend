@@ -26,6 +26,8 @@ export default function () {
     controllers.cargarArchivosVrSesiones,
   );
 
+  router.get("/ultimasSesiones", controllers.ultimasSesiones);
+
   router.get(
     "/buscarVersionSesionCod/:codigo",
     validator(schema.buscarVersionSesionCod),

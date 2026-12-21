@@ -48,6 +48,18 @@ export const cargarArchivoVrSesionesSinOrigen = `
     s.nombre, 
     s.version ASC
 `;
+// Las dos últimas versiones guardadas que se pueden abrir en «Cargar Pronóstico» (tienen su archivo).
+export const ultimasSesiones = `
+  SELECT
+    s.codigo,
+    s.ucp,
+    CONCAT_WS('', s.nombre, ' v', s.version) AS nombre,
+    to_char(s.fecha, 'DD/MM/YYYY HH24:MI') AS guardada
+  FROM sesiones s
+  WHERE EXISTS (SELECT 1 FROM archivos a WHERE a.nombrearchivo = s.nombrearchivo)
+  ORDER BY s.fecha DESC NULLS LAST, s.codigo DESC
+  LIMIT 2
+`;
 //cargar versiones previews
 export const cargarVrPreviews = `
   SELECT 

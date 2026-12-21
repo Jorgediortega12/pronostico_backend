@@ -175,6 +175,16 @@ export default class SesionService {
     }
   };
 
+  ultimasSesiones = async (session) => {
+    try {
+      const data = await model.ultimasSesiones(createConectionPG(session));
+      return { success: true, data, message: "Últimas sesiones cargadas" };
+    } catch (error) {
+      Logger.error(colors.red("Error SesionServices ultimasSesiones"));
+      return { success: false, data: null, message: "Error al cargar las últimas sesiones" };
+    }
+  };
+
   buscarVersionSesionCod = async (codigo, session) => {
     try {
       const client = createConectionPG(session);

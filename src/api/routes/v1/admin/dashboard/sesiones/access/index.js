@@ -85,6 +85,19 @@ export const cargarArchivosVrSesiones = async (req, res) => {
   }
 };
 
+export const ultimasSesiones = async (req, res) => {
+  try {
+    const result = await service.ultimasSesiones(req.user.session);
+    if (!result.success) {
+      return responseError(200, result.message, 500, res);
+    }
+    return SuccessResponse(res, result.data, result.message);
+  } catch (error) {
+    Logger.error(error);
+    return InternalError(res);
+  }
+};
+
 export const buscarVersionSesionCod = async (req, res) => {
   try {
     const { codigo } = req.params;
