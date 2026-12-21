@@ -238,6 +238,16 @@ export default class SesionService {
     }
   };
 
+  rangoDemandaUcp = async (ucp, session) => {
+    try {
+      const data = await model.rangoDemandaUcp(ucp, createConectionPG(session));
+      return { success: true, data };
+    } catch (err) {
+      Logger.error(colors.red("Error rangoDemandaUcp"), err);
+      return { success: false, message: err.message };
+    }
+  };
+
   cargarPeriodosxUCPxFecha = async (ucp, fechainicio, fechafin, session) => {
     try {
       const client = createConectionPG(session);

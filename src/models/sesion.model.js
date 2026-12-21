@@ -228,6 +228,16 @@ export default class SesionModel {
     }
   };
 
+  rangoDemandaUcp = async (ucp, client) => {
+    try {
+      await client.connect();
+      const result = await client.query(querys.rangoDemandaUcp, [ucp]);
+      return result.rows[0] ?? { desde: null, hasta: null };
+    } finally {
+      await client.end();
+    }
+  };
+
   // Curvas típicas de demanda: filas del histórico y festivos del mercado en el rango (solo lectura).
   curvasTipicasDemandaDatos = async (ucp, desde, hasta, client) => {
     try {
