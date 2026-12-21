@@ -1,5 +1,7 @@
 import { Router } from "express";
-import validator from "../../../../../middleware/validator.js";
+import validator, {
+  ValidationSource,
+} from "../../../../../middleware/validator.js";
 import schema from "./access/schema.js";
 import * as controllers from "./access/index.js";
 
@@ -34,6 +36,12 @@ export default function () {
     "/cargarPeriodosSesion/:codsesion/:tipo",
     validator(schema.cargarPeriodosSesion),
     controllers.cargarPeriodosSesion,
+  );
+
+  router.get(
+    "/rangoDemanda/:ucp",
+    validator(schema.rangoDemanda, ValidationSource.PARAM),
+    controllers.rangoDemanda,
   );
 
   router.get(

@@ -277,11 +277,14 @@ export class DemandService {
     const { rows: last } = await db.query(
       `SELECT fecha FROM "PRONOSTICO_demands" WHERE file_type = 'txf' ORDER BY fecha DESC LIMIT 1`
     );
+    // Con cualquier tipo de archivo: los días posteriores al último TxF son provisionales (TxR / Tx2).
+    const { rows: any } = await db.query(`SELECT MAX(fecha) AS fecha FROM "PRONOSTICO_demands"`);
     if (!first.length || !last.length)
       throw new Error("No hay datos de demanda en la base de datos");
     return {
       first_date: _ymd(new Date(first[0].fecha)),
       last_date: _ymd(new Date(last[0].fecha)),
+      last_provisional_date: any[0]?.fecha ? _ymd(new Date(any[0].fecha)) : null,
     };
   }
 }

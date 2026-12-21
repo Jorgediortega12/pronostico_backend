@@ -157,6 +157,11 @@ export const cargarPeriodosPronosticosxUCPxFecha = `SELECT codigo, ucp, fecha, p
 
 export const cargarPeriodosxUCPxFechaInicio = `SELECT fecha, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16, p17, p18, p19, p20, p21, p22, p23, p24, observacion, resumen_climatico FROM actualizaciondatos WHERE ucp=$1 AND fecha < $2 ORDER BY fecha DESC LIMIT 30`;
 
+// Primer y último día con demanda (no nula) cargada para un mercado.
+export const rangoDemandaUcp = `SELECT to_char(MIN(fecha), 'YYYY-MM-DD') AS desde, to_char(MAX(fecha), 'YYYY-MM-DD') AS hasta
+  FROM actualizaciondatos
+  WHERE ucp = $1 AND (${Array.from({ length: 24 }, (_, i) => `COALESCE(p${i + 1}, 0)`).join(" + ")}) > 0`;
+
 export const buscarTipoPronostico = `SELECT * FROM fechas_tipopronostico WHERE ucp=$1 AND fecha=$2`;
 
 export const ingresarTipoPronostico = `INSERT INTO fechas_tipopronostico (ucp, fecha, tipopronostico) VALUES ($1, $2, $3)`;

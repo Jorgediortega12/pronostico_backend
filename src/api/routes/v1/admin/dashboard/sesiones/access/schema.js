@@ -17,6 +17,9 @@ export default {
     codsesion: Joi.string().required(),
     tipo: Joi.string().required(),
   }),
+  rangoDemanda: Joi.object().keys({
+    ucp: Joi.string().required(),
+  }),
   cargarPeriodosxUCPxFecha: Joi.object().keys({
     ucp: Joi.string().required(),
     fechainicio: Joi.string().required(),

@@ -302,3 +302,14 @@ export const actualizarEstadoDemanda = async (req, res) => {
     return InternalError(err);
   }
 };
+
+export const rangoDemanda = async (req, res) => {
+  try {
+    const result = await service.rangoDemandaUcp(req.params.ucp, req.user.session);
+    if (!result.success) return responseError(200, result.message, 400, res);
+    return SuccessResponse(res, result.data, "Rango de demanda del mercado.");
+  } catch (err) {
+    Logger.error(err);
+    return InternalError(res);
+  }
+};
