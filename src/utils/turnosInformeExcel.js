@@ -1,16 +1,22 @@
 // Dibuja el Informe diario de operación (Excel) a partir de datos ya preparados. Sin base de datos: se prueba en turnosInformeExcel.test.js.
+// La versión PDF (turnosInformePdf.js) recibe los mismos datos y toma de aquí anchos, colores y textos fijos para no divergir.
 // Formato tomado del informe del original: título, un bloque por tipo de tarea (con tablas por región o sección donde aplica)
 // y, al final, quién entrega y quién recibe el turno con su firma.
 import ExcelJS from "exceljs";
 
 const COLUMNAS = 8;
-const ANCHOS = [26, 26, 22, 22, 19, 19, 17, 55];
-const VERDE_OSCURO = "FF00703D";
-const VERDE_CLARO = "FFE7F5EE";
-const GRIS = "FFF2F2F2";
+export const ANCHOS = [26, 26, 22, 22, 19, 19, 17, 55];
+export const VERDE_OSCURO = "FF00703D";
+export const VERDE_CLARO = "FFE7F5EE";
+export const GRIS = "FFF2F2F2";
 /** Fondo de las tareas ya finalizadas que se incluyen solo como constancia del turno (trazabilidad). */
 export const FONDO_CONSTANCIA = "FFD6F0DF";
-const BORDE = { style: "thin", color: { argb: "FFBFBFBF" } };
+export const COLOR_BORDE = "FFBFBFBF";
+export const LEYENDA_CONSTANCIA = "Las filas con fondo verde claro son tareas ya finalizadas durante el turno: se incluyen solo como constancia y trazabilidad, no quedan pendientes.";
+export const SIN_REGISTROS = "SIN REGISTROS.";
+export const ETIQUETA_ENTREGA = "ENTREGA EL TURNO";
+export const ETIQUETA_RECIBE = "RECIBE EL TURNO";
+const BORDE = { style: "thin", color: { argb: COLOR_BORDE } };
 const BORDES = { top: BORDE, left: BORDE, bottom: BORDE, right: BORDE };
 const FORMATO_FECHA = "dd/mm/yyyy hh:mm";
 
@@ -20,7 +26,7 @@ export const fechaParaExcel = (texto) => {
   return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6] ?? 0))) : null;
 };
 
-const extensionDeImagen = (buf) => {
+export const extensionDeImagen = (buf) => {
   if (!buf || buf.length < 4) return null;
   if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return "png";
   if (buf[0] === 0xff && buf[1] === 0xd8) return "jpeg";
@@ -90,7 +96,7 @@ const tabla = (hoja, cabeceras, filas) => {
   };
   dibujar(cabeceras, true);
   if (filas.length === 0) {
-    const fila = hoja.addRow(["SIN REGISTROS."]);
+    const fila = hoja.addRow([SIN_REGISTROS]);
     hoja.mergeCells(fila.number, 1, fila.number, COLUMNAS);
     fila.getCell(1).font = { italic: true, color: { argb: "FF797777" } };
     return;
@@ -123,7 +129,7 @@ export const construirInformeExcel = async (datos) => {
   filaCompleta(hoja, datos.titulo, { tamano: 16, color: "FFFFFFFF", fondo: VERDE_OSCURO, alto: 30, alineacion: "center" });
   if (datos.meta) filaCompleta(hoja, datos.meta, { negrita: false, tamano: 10, alineacion: "center", color: "FF555555" });
   if (datos.constancias > 0) {
-    filaCompleta(hoja, "Las filas con fondo verde claro son tareas ya finalizadas durante el turno: se incluyen solo como constancia y trazabilidad, no quedan pendientes.", {
+    filaCompleta(hoja, LEYENDA_CONSTANCIA, {
       negrita: false, tamano: 9, cursiva: true, alineacion: "center", color: "FF1F5132", fondo: FONDO_CONSTANCIA,
     });
   }
@@ -154,8 +160,8 @@ export const construirInformeExcel = async (datos) => {
   const recibes = (Array.isArray(datos.recibe) ? datos.recibe : [datos.recibe]).map((p) => p ?? {});
   const conEstado = recibes.some((p) => p.nota);
   const bloques = [
-    { etiqueta: "ENTREGA EL TURNO", desde: 1, hasta: 4 },
-    { etiqueta: "RECIBE EL TURNO", desde: 5, hasta: 8 },
+    { etiqueta: ETIQUETA_ENTREGA, desde: 1, hasta: 4 },
+    { etiqueta: ETIQUETA_RECIBE, desde: 5, hasta: 8 },
   ];
   const filaEtiqueta = hoja.addRow([]);
   for (const b of bloques) {

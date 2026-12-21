@@ -14,15 +14,20 @@ export default class TurnosInformeModel {
   marcarInforme = async (destino, modulo, incluir, usuarioCod, id, { ajenas = false, desde = new Date(0).toISOString() } = {}) =>
     (await conexion(destino).query(q.marcarInforme(modulo), [incluir ? 1 : 0, usuarioCod, id, ajenas, desde])).rowCount === 1;
 
-  personas = async (session, cods) => (cods.length ? (await createConectionPG(session).query(q.personas, [cods])).rows : []);
+  personas = async (destino, cods) => (cods.length ? (await conexion(destino).query(q.personas, [cods])).rows : []);
 
   insertarInforme = async (destino, usuarioCod, ruta) => (await conexion(destino).query(q.insertInforme, [usuarioCod, ruta])).rows[0];
 
   listarInformes = async (session, usuarioCod) => (await createConectionPG(session).query(q.listarInformes, [usuarioCod])).rows;
 
-  informePorId = async (session, id) => (await createConectionPG(session).query(q.informePorId, [id])).rows[0] ?? null;
+  informePorId = async (destino, id) => (await conexion(destino).query(q.informePorId, [id])).rows[0] ?? null;
 
-  receptoresDeInforme = async (session, informeId) => (await createConectionPG(session).query(q.receptoresDeInforme, [informeId])).rows;
+  receptoresDeInforme = async (destino, informeId) => (await conexion(destino).query(q.receptoresDeInforme, [informeId])).rows;
+
+  /** Solo dentro de una transacción: hace esperar a quien quiera rehacer el mismo informe. */
+  bloquearInforme = async (con, informeId) => {
+    await con.query(q.bloquearInforme, [informeId]);
+  };
 
   informeDeEntrega = async (session, entregaId) => (await createConectionPG(session).query(q.informeDeEntrega, [entregaId])).rows[0] ?? null;
 }

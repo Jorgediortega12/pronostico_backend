@@ -48,3 +48,6 @@ export const informeDeEntrega = `
   SELECT i.id, i.usuario_cod, i.ruta
     FROM "SphaerAI_turnos_entrega" e JOIN "SphaerAI_turnos_informes_diarios" i ON i.id = e.informe_id
    WHERE e.id = $1`;
+
+/** Turno para rehacer un informe: lo sostiene la transacción y se libera al terminar. $1 = id del informe. */
+export const bloquearInforme = `SELECT pg_advisory_xact_lock(7340103, $1)`;

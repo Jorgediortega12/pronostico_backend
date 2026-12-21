@@ -1,7 +1,7 @@
 // Pruebas de las reglas puras del módulo "Entrega de turnos". Ejecutar: npm run test:turnos
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ROL, PERMISOS, tienePermiso, permisosDeRol, turnoVigente, construirAlcance, permiteAlcance, finDelTurno } from "./turnosPermisos.js";
+import { ROL, PERMISOS, tienePermiso, permisosDeRol, turnoVigente, construirAlcance, permiteAlcance, finDelTurno, areasDeZona } from "./turnosPermisos.js";
 
 const TURNOS = [
   { id: 1, nombre: "AMANECIDA", hora_inicio: "22:00:00", hora_fin: "06:00:00" },
@@ -87,6 +87,15 @@ test("una asignación con sección vacía abarca toda la zona", () => {
   assert.equal(permiteAlcance(a, 2, 3), true);
   assert.equal(permiteAlcance(a, 2, 4), true);
   assert.equal(permiteAlcance(a, 5, 6), false);
+});
+
+test("con asignación parcial, la zona entera solo abarca las secciones propias", () => {
+  const [parcial] = construirAlcance({ asignaciones: [{ zona_id: 2, seccion_id: 3 }], zonas: ZONAS }).zonas;
+  assert.deepEqual(areasDeZona(parcial), [{ zonaId: 2, seccionId: 3 }]);
+  const [completa] = construirAlcance({ asignaciones: [{ zona_id: 2, seccion_id: null }], zonas: ZONAS }).zonas;
+  assert.deepEqual(areasDeZona(completa), [{ zonaId: 2, seccionId: null }]);
+  const [sinActivas] = construirAlcance({ asignaciones: [{ zona_id: 2, seccion_id: 99 }], zonas: ZONAS }).zonas;
+  assert.deepEqual(areasDeZona(sinActivas), [{ zonaId: 2, seccionId: 0 }]);
 });
 
 test("una sección que no pertenece a la zona indicada se rechaza", () => {

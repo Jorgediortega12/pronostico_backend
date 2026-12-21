@@ -1,7 +1,10 @@
 import TurnosService from "../../../../../../../services/turnos.service.js";
 import TurnosRegistrosService from "../../../../../../../services/turnos.registros.service.js";
+import TurnosPlantillasService from "../../../../../../../services/turnos.plantillas.service.js";
 import TurnosEntregasService from "../../../../../../../services/turnos.entregas.service.js";
 import TurnosConsultasService from "../../../../../../../services/turnos.consultas.service.js";
+import TurnosGraficosService from "../../../../../../../services/turnos.graficos.service.js";
+import TurnosAuditoriaService from "../../../../../../../services/turnos.auditoria.service.js";
 import TurnosInformeService from "../../../../../../../services/turnos.informe.service.js";
 import TurnosPerfilService from "../../../../../../../services/turnos.perfil.service.js";
 import TurnosCatalogoService from "../../../../../../../services/turnos.catalogo.service.js";
@@ -74,6 +77,23 @@ export const listarRegistros = async (req, res) => {
     return errorRegistro(res, err, "turnos.registros.listar");
   }
 };
+
+// Diligenciamiento rápido y plantillas. Los errores salen igual que los de registros (con detalle por campo).
+const plantillas = TurnosPlantillasService.getInstance();
+const diligenciar = (nombre, mensaje, fn) => async (req, res) => {
+  try {
+    return SuccessResponse(res, await fn(req.user.session, usuario(req), req), mensaje);
+  } catch (err) {
+    return errorRegistro(res, err, `turnos.plantillas.${nombre}`);
+  }
+};
+export const baseRegistro = diligenciar("base", "Valores del registro", (s, u, r) => plantillas.desdeRegistro(s, u, r.params.modulo, r.params.id));
+export const ultimoMioRegistro = diligenciar("ultimoMio", "Valores de tu último registro", (s, u, r) => plantillas.desdeUltimoMio(s, u, r.params.modulo));
+export const plantillasListar = diligenciar("listar", "Plantillas", (s, u, r) => plantillas.listar(s, u, r.params.modulo));
+export const plantillaObtener = diligenciar("obtener", "Plantilla", (s, u, r) => plantillas.obtener(s, u, r.params.modulo, r.params.id));
+export const plantillaCrear = diligenciar("crear", "Plantilla guardada", (s, u, r) => plantillas.crear(s, u, r.params.modulo, r.body));
+export const plantillaEditar = diligenciar("editar", "Plantilla actualizada", (s, u, r) => plantillas.actualizar(s, u, r.params.modulo, r.params.id, r.body));
+export const plantillaEliminar = diligenciar("eliminar", "Plantilla eliminada", (s, u, r) => plantillas.eliminar(s, u, r.params.modulo, r.params.id));
 
 export const obtenerRegistro = async (req, res) => {
   try {
@@ -205,6 +225,42 @@ export const consultar = async (req, res) => {
   }
 };
 
+const graficosTurnos = TurnosGraficosService.getInstance();
+
+export const graficos = async (req, res) => {
+  try {
+    return SuccessResponse(res, await graficosTurnos.obtener(req.user.session, usuario(req), req.query), "Gráficos de Entrega de turnos");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.graficos");
+  }
+};
+
+const auditoria = TurnosAuditoriaService.getInstance();
+
+export const auditoriaListar = async (req, res) => {
+  try {
+    return SuccessResponse(res, await auditoria.listar(req.user.session, usuario(req), req.query), "Auditoría COR");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.auditoria");
+  }
+};
+
+export const auditoriaOpciones = async (req, res) => {
+  try {
+    return SuccessResponse(res, await auditoria.opciones(req.user.session, usuario(req)), "Filtros de la auditoría");
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.auditoria.opciones");
+  }
+};
+
+export const auditoriaExcel = async (req, res) => {
+  try {
+    return enviarExcel(res, await auditoria.excel(req.user.session, usuario(req), req.query));
+  } catch (err) {
+    return errorRegistro(res, err, "turnos.auditoria.excel");
+  }
+};
+
 export const entregasListar = async (req, res) => {
   try {
     return SuccessResponse(res, { entregas: await entregas.listar(req.user.session, usuario(req), req.query) }, "Entregas");
@@ -246,21 +302,24 @@ export const entregaInforme = async (req, res) => {
   }
 };
 
-// ── Informe diario (Excel) ─────────────────────────────────────────────────────────────────────────────────────────────
+// ── Informe diario (Excel y PDF) ───────────────────────────────────────────────────────────────────────────────────────
 const informe = TurnosInformeService.getInstance();
 const TIPO_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-const enviarExcel = (res, { buffer, nombre }) => {
-  res.setHeader("Content-Type", TIPO_XLSX);
+const enviarArchivo = (res, tipo, { buffer, nombre }) => {
+  res.setHeader("Content-Type", tipo);
   res.setHeader("Content-Disposition", `attachment; filename="${nombre}"`);
   res.setHeader("Access-Control-Expose-Headers", "Content-Disposition");
   return res.status(200).send(buffer);
 };
+const enviarExcel = (res, archivo) => enviarArchivo(res, TIPO_XLSX, archivo);
+/** El informe diario sale en Excel o en PDF, según lo pedido con ?formato=. */
+const enviarInforme = (res, archivo) => enviarArchivo(res, archivo.nombre.endsWith(".pdf") ? "application/pdf" : TIPO_XLSX, archivo);
 
 export const descargarInforme = async (req, res) => {
   try {
-    const { zona_id, todas, constancia, desde } = req.query;
-    return enviarExcel(res, await informe.generar(req.user.session, usuario(req), { zona_id, todas: bandera(todas), constancia: bandera(constancia), desde }));
+    const { zona_id, todas, constancia, desde, formato } = req.query;
+    return enviarInforme(res, await informe.generar(req.user.session, usuario(req), { zona_id, todas: bandera(todas), constancia: bandera(constancia), desde, formato }));
   } catch (err) {
     return errorRegistro(res, err, "turnos.informe.generar");
   }
@@ -284,7 +343,7 @@ export const historicoInformes = async (req, res) => {
 
 export const descargarInformeGuardado = async (req, res) => {
   try {
-    return enviarExcel(res, await informe.abrir(req.user.session, usuario(req), req.params.id));
+    return enviarInforme(res, await informe.abrir(req.user.session, usuario(req), req.params.id, req.query.formato));
   } catch (err) {
     return errorRegistro(res, err, "turnos.informe.abrir");
   }
@@ -362,6 +421,10 @@ export const adminTurnoEliminar = admin("turnoEliminar", "Turno eliminado", (s, 
 export const adminRegionCrear = admin("regionCrear", "Región creada", (s, u, r) => administracion.regionCrear(s, u, r.body));
 export const adminRegionEditar = admin("regionEditar", "Región actualizada", (s, u, r) => administracion.regionEditar(s, u, r.params.id, r.body));
 export const adminRegionEliminar = admin("regionEliminar", "Región eliminada", (s, u, r) => administracion.regionEliminar(s, u, r.params.id));
+export const adminStrCrear = admin("strCrear", "STR creado", (s, u, r) => administracion.strCrear(s, u, r.body));
+export const adminStrEditar = admin("strEditar", "STR actualizado", (s, u, r) => administracion.strEditar(s, u, r.params.id, r.body));
+export const adminStrDetalleCrear = admin("strDetalleCrear", "Fila del STR creada", (s, u, r) => administracion.strDetalleCrear(s, u, r.body));
+export const adminStrDetalleEditar = admin("strDetalleEditar", "Fila del STR actualizada", (s, u, r) => administracion.strDetalleEditar(s, u, r.params.id, r.body));
 export const adminPrioridadCrear = admin("prioridadCrear", "Prioridad creada", (s, u, r) => administracion.prioridadCrear(s, u, r.body));
 export const adminTipoAlarmaCrear = admin("tipoAlarmaCrear", "Tipo de alarma creado", (s, u, r) => administracion.tipoAlarmaCrear(s, u, r.body));
 export const adminParametroEditar = admin("parametroEditar", "Parámetro actualizado", (s, u, r) => administracion.parametroEditar(s, u, r.params.id, r.body));

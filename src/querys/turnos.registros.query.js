@@ -273,6 +273,9 @@ export const compartidasConmigo = (m, usuarioCod) => {
 export const obtener = (m) => `${seleccion(m)} ${desdeYJoins(m)} WHERE r.id = $1`;
 
 /** Alta. columnas: { columna: valor } (ya validadas); fechacrearinicial siempre se fija aquí. */
+/** El último registro (no anulado) que creó esa persona en el módulo, de una zona que hoy tiene en su alcance o sin zona. $1 = persona, $2 = zonas. */
+export const ultimoCreadoPor = (m) => `SELECT id FROM ${m.tabla} WHERE usuariocrear_id = $1 AND estado <> -1 AND (zona_id IS NULL OR zona_id = ANY($2::int[])) ORDER BY id DESC LIMIT 1`;
+
 export const insertar = (m, columnas) => {
   const claves = Object.keys(columnas);
   const marcas = claves.map((_, i) => `$${i + 1}`);

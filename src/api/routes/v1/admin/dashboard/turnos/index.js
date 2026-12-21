@@ -20,6 +20,9 @@ export default function () {
   router.get("/registros/:modulo", controllers.listarRegistros);
   router.get("/registros/:modulo/sugerencias", controllers.sugerenciasRegistro); // antes de /:id
   router.get("/registros/:modulo/colaboracion", controllers.colaboracionNueva); // a quién se le puede dar permiso al crear la tarea (antes de /:id)
+  // Diligenciamiento rápido: valores para un registro nuevo a partir de otro («Usar como base» y «Copiar del último registro mío»).
+  router.get("/registros/:modulo/ultimo-mio", controllers.ultimoMioRegistro); // antes de /:id
+  router.get("/registros/:modulo/:id/base", controllers.baseRegistro);
   router.get("/registros/:modulo/:id", controllers.obtenerRegistro);
   router.post("/registros/:modulo", controllers.crearRegistro);
   router.put("/registros/:modulo/:id", controllers.actualizarRegistro);
@@ -34,6 +37,13 @@ export default function () {
   // Quién está viendo o editando la tarea (la pantalla lo repite cada ~20 s y avisa al salir).
   router.post("/registros/:modulo/:id/presencia", controllers.presenciaFijar);
   router.delete("/registros/:modulo/:id/presencia", controllers.presenciaSalir);
+
+  // Plantillas de diligenciamiento de cada módulo: personales o visibles para todos.
+  router.get("/plantillas/:modulo", controllers.plantillasListar);
+  router.post("/plantillas/:modulo", controllers.plantillaCrear);
+  router.get("/plantillas/:modulo/:id", controllers.plantillaObtener);
+  router.put("/plantillas/:modulo/:id", controllers.plantillaEditar);
+  router.delete("/plantillas/:modulo/:id", controllers.plantillaEliminar);
 
   // Tiempo real: flujo de eventos abierto (SSE) y avisos guardados (los que llegaron con la pantalla cerrada también se ven).
   router.get("/eventos", controllers.eventosEnVivo);
@@ -61,6 +71,14 @@ export default function () {
   // Consultas: búsqueda de tareas en todos los módulos (texto, estado, fechas, quién la creó, zona, turno…).
   router.get("/consultas", controllers.consultar);
 
+  // Gráficos: conteos agregados de registros (por módulo, zona, estado y día) y de entregas de turno por día.
+  router.get("/graficos", controllers.graficos);
+
+  // Auditoría COR (solo lectura): quién hizo qué en el módulo, con filtros, y su exportación a Excel.
+  router.get("/auditoria", controllers.auditoriaListar);
+  router.get("/auditoria/opciones", controllers.auditoriaOpciones);
+  router.get("/auditoria/excel", controllers.auditoriaExcel);
+
   // Entregas enviadas y recibidas (solo las propias).
   router.get("/entregas", controllers.entregasListar);
   router.get("/entregas/por-confirmar", controllers.entregasPorConfirmar); // antes de /entregas/:id
@@ -68,7 +86,7 @@ export default function () {
   router.post("/entregas/:id/confirmar", controllers.entregaConfirmar); // quien recibió el turno confirma la recepción
   router.get("/entregas/:id/informe", controllers.entregaInforme); // informe diario de la entrega, con las firmas ya puestas
 
-  // Informe diario (Excel): descarga cuando se quiera, marcas de qué tareas entran y los informes guardados al transferir el turno.
+  // Informe diario (Excel y PDF, ?formato=): descarga cuando se quiera, marcas de qué tareas entran y los informes guardados al transferir el turno.
   router.get("/informe-diario", controllers.descargarInforme);
   router.post("/informe-diario/marcas", controllers.marcarInforme);
   router.get("/informes", controllers.historicoInformes);
@@ -103,6 +121,10 @@ export default function () {
   router.post("/admin/regiones", controllers.adminRegionCrear);
   router.put("/admin/regiones/:id", controllers.adminRegionEditar);
   router.delete("/admin/regiones/:id", controllers.adminRegionEliminar);
+  router.post("/admin/str", controllers.adminStrCrear);
+  router.put("/admin/str/:id", controllers.adminStrEditar);
+  router.post("/admin/str-detalle", controllers.adminStrDetalleCrear);
+  router.put("/admin/str-detalle/:id", controllers.adminStrDetalleEditar);
   router.post("/admin/prioridades", controllers.adminPrioridadCrear);
   router.post("/admin/tipos-alarma", controllers.adminTipoAlarmaCrear);
   router.put("/admin/parametros/:id", controllers.adminParametroEditar);

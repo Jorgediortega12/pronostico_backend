@@ -8,7 +8,9 @@ import { permiteAlcance } from "../utils/turnosPermisos.js";
 import { fechaLocalColombia } from "../utils/turnosRegistros.js";
 import { alcanceDelTurno, desdeDelTurno } from "../utils/turnosAlcanceTurno.js";
 import { construirInformeExcel, fechaParaExcel, datosAJson, datosDeJson } from "../utils/turnosInformeExcel.js";
-import { claveEmpresa, rutaInforme, guardarArchivo, leerArchivo } from "../utils/turnosArchivos.js";
+import { construirInformePdf } from "../utils/turnosInformePdf.js";
+import { claveEmpresa, rutaInforme, rutaPdf, guardarArchivo, leerArchivo, existeArchivo, borrarArchivo } from "../utils/turnosArchivos.js";
+import Logger from "../helpers/logger.js";
 
 const turnos = TurnosService.getInstance();
 const base = TurnosModel.getInstance();
@@ -21,6 +23,33 @@ const nombreDe = (u) => [u.pnombre, u.snombre, u.papellido, u.sapellido].filter(
 const MAX_MARCAS = 500;
 const NOTA_PENDIENTE = "Pendiente de recibir";
 const SUFIJO_COPIA = ".datos.json";
+
+/** Formato pedido para descargar un informe: "xlsx" (por defecto) o "pdf". */
+const formatoDe = (v) => {
+  if (v === undefined || v === null || v === "" || v === "xlsx") return "xlsx";
+  if (v === "pdf") return "pdf";
+  throw errorHttp(400, "Formato de informe no válido.");
+};
+
+/** El PDF que acompaña a un Excel guardado. Si no se puede generar, el informe sigue: queda solo en Excel. */
+const pdfDeRespaldo = async (contenido) => {
+  try {
+    return await construirInformePdf(contenido);
+  } catch (err) {
+    Logger.error(`[turnos.informe] no se pudo generar el PDF: ${err.message}`);
+    return null;
+  }
+};
+
+/** Guarda el PDF junto al Excel; sin PDF quita el que hubiera en esa ruta, para no ofrecer uno que ya no corresponde. */
+const guardarPdf = async (relativaXlsx, pdf) => {
+  try {
+    if (pdf) await guardarArchivo(rutaPdf(relativaXlsx), pdf);
+    else await borrarArchivo(rutaPdf(relativaXlsx));
+  } catch (err) {
+    Logger.error(`[turnos.informe] no se pudo guardar el PDF: ${err.message}`);
+  }
+};
 
 /** "2026-11-20T15:30:00" -> "20/11/2026 15:30". */
 const fechaLegible = (local) => {
@@ -64,13 +93,15 @@ export default class TurnosInformeService {
   }
 
   /**
-   * Genera el Excel. opciones: { zona_id, receptores: [cod] (quienes reciben el turno; vacío = sin indicar), almacenar,
-   *   todas (lo del turno aunque no lo haya creado), constancia (suma las finalizadas), desde (inicio del turno, ISO) }.
-   * Devuelve { buffer, nombre, id (si se guardó) }.
+   * Genera el informe. opciones: { zona_id, receptores: [cod] (quienes reciben el turno; vacío = sin indicar), almacenar,
+   *   todas (lo del turno aunque no lo haya creado), constancia (suma las finalizadas), desde (inicio del turno, ISO),
+   *   formato ("xlsx" o "pdf", solo para descargar), conPdf (devolver además el PDF, para guardarlo con el Excel) }.
+   * Devuelve { buffer, nombre, id (si se guardó), pdf (si se pidió conPdf o se guardó) }. Guardar siempre guarda el Excel.
    */
   generar = async (session, usuarioCod, opciones = {}, ahora = new Date()) => {
     const ctx = await turnos.baseDeUsuario(session, usuarioCod);
     this.#exigir(ctx, "informe.generar");
+    const formato = formatoDe(opciones.formato);
     const zonaId = idONull(opciones.zona_id);
     if (!permiteAlcance(ctx.alcance, zonaId, null)) throw errorHttp(403, "No puedes ver registros de esa zona.");
     const yo = Number(ctx.usuario.usuario_cod);
@@ -94,25 +125,30 @@ export default class TurnosInformeService {
     const recibe = quienesRecibe.length
       ? quienesRecibe.map((p) => ({ nombre: nombreDe(p), firma: null, nota: NOTA_PENDIENTE }))
       : [{ nombre: "", firma: null }];
-    const buffer = await construirInformeExcel({
+    // Excel y PDF se dibujan con este mismo contenido.
+    const contenido = {
       ...datos,
       entrega: { nombre: entrega ? nombreDe(entrega) : "", firma: entrega ? await leerArchivo(entrega.firma_imagen) : null },
       recibe,
-    });
+    };
 
     const { nombre } = rutaInforme({ session, usuarioCod: yo, fechaLocal });
     // Copia de lo dibujado (sin firmas) para rehacer el informe cuando alguien confirme la recepción.
     const copia = { datos, entregaCod: yo };
-    const id = opciones.almacenar ? (await this.guardar(session, yo, buffer, ahora, copia)).id : null;
-    return { buffer, nombre, id, copia };
+    if (formato === "pdf" && !opciones.almacenar) return { buffer: await construirInformePdf(contenido), nombre: rutaPdf(nombre), id: null, copia };
+    const buffer = await construirInformeExcel(contenido);
+    const pdf = opciones.conPdf || opciones.almacenar ? await pdfDeRespaldo(contenido) : null;
+    const id = opciones.almacenar ? (await this.guardar(session, yo, buffer, ahora, copia, pdf)).id : null;
+    return { buffer, nombre, id, copia, pdf };
   };
 
   /** Guarda un informe ya generado en la carpeta de la empresa y lo registra en el histórico de quien lo generó. */
-  guardar = async (session, usuarioCod, buffer, ahora = new Date(), copia = null) => {
+  guardar = async (session, usuarioCod, buffer, ahora = new Date(), copia = null, pdf = null) => {
     const yo = Number(usuarioCod);
     const { nombre, relativa } = rutaInforme({ session, usuarioCod: yo, fechaLocal: fechaLocalColombia(ahora) });
     await guardarArchivo(relativa, buffer);
     if (copia) await guardarArchivo(`${relativa}${SUFIJO_COPIA}`, Buffer.from(datosAJson(copia), "utf8"));
+    await guardarPdf(relativa, pdf);
     const fila = await informes.insertarInforme(session, yo, relativa);
     return { id: Number(fila.id), nombre };
   };
@@ -163,40 +199,53 @@ export default class TurnosInformeService {
     const ctx = await turnos.baseDeUsuario(session, usuarioCod);
     this.#exigir(ctx, "informe.historico");
     const filas = await informes.listarInformes(session, Number(ctx.usuario.usuario_cod));
+    // Los informes anteriores a la versión PDF solo tienen Excel: se ofrece PDF únicamente donde el archivo existe.
     return {
-      informes: filas.map((f) => ({ id: Number(f.id), fecha: f.fecha, nombre: f.ruta.split("/").pop() })),
+      informes: await Promise.all(
+        filas.map(async (f) => ({ id: Number(f.id), fecha: f.fecha, nombre: f.ruta.split("/").pop(), tiene_pdf: await existeArchivo(rutaPdf(f.ruta)) })),
+      ),
     };
   };
 
-  /** Contenido de un informe guardado propio. */
-  abrir = async (session, usuarioCod, id) => {
+  /** Contenido de un informe guardado propio, en Excel o PDF. */
+  abrir = async (session, usuarioCod, id, formatoPedido) => {
     const ctx = await turnos.baseDeUsuario(session, usuarioCod);
     this.#exigir(ctx, "informe.historico");
+    const formato = formatoDe(formatoPedido);
     const n = Number(id);
     if (!Number.isInteger(n) || n <= 0) throw errorHttp(400, "Identificador no válido.");
     const fila = await informes.informePorId(session, n);
     if (!fila || Number(fila.usuario_cod) !== Number(ctx.usuario.usuario_cod)) throw errorHttp(404, "El informe no existe.");
     // La ruta guardada debe pertenecer a la carpeta de esta empresa.
     if (!String(fila.ruta).startsWith(`${claveEmpresa(session)}/`)) throw errorHttp(404, "El informe no existe.");
-    const buffer = await leerArchivo(fila.ruta);
-    if (!buffer) throw errorHttp(404, "El archivo del informe ya no está disponible.");
-    return { buffer, nombre: fila.ruta.split("/").pop() };
+    const ruta = formato === "pdf" ? rutaPdf(fila.ruta) : fila.ruta;
+    const buffer = await leerArchivo(ruta);
+    if (!buffer) throw errorHttp(404, formato === "pdf" ? "Este informe no tiene versión en PDF." : "El archivo del informe ya no está disponible.");
+    return { buffer, nombre: ruta.split("/").pop() };
   };
 
   /**
    * Rehace el informe de una transferencia con el estado actual de quienes reciben: a cada persona que ya confirmó se le pone su firma
-   * (si tiene guardada una en su perfil), la fecha y la hora; las demás siguen "pendiente de recibir". Sobrescribe el mismo archivo.
+   * (si tiene guardada una en su perfil), la fecha y la hora; las demás siguen "pendiente de recibir". Sobrescribe el Excel y el PDF.
    * Devuelve false si el informe no se puede rehacer (es anterior a este cambio y no guardó su copia, o ya no está el archivo).
+   * De a uno por informe: con dos confirmaciones simultáneas, quien escribe de último ya ve las dos firmas.
    */
-  actualizarRecepcion = async (session, informeId) => {
-    const fila = await informes.informePorId(session, Number(informeId));
+  actualizarRecepcion = async (session, informeId) =>
+    base.transaccion(session, async (con) => {
+      await informes.bloquearInforme(con, Number(informeId));
+      return this.#rehacerConRecepciones(session, con, informeId);
+    });
+
+  /** `con` es la conexión que tiene el turno: todo se lee con ella para no pedir otra al grupo mientras los demás esperan. */
+  #rehacerConRecepciones = async (session, con, informeId) => {
+    const fila = await informes.informePorId(con, Number(informeId));
     if (!fila || !String(fila.ruta).startsWith(`${claveEmpresa(session)}/`)) return false;
     const crudo = await leerArchivo(`${fila.ruta}${SUFIJO_COPIA}`);
     if (!crudo) return false;
     const { datos, entregaCod } = datosDeJson(crudo.toString("utf8"));
-    const receptores = await informes.receptoresDeInforme(session, Number(informeId));
+    const receptores = await informes.receptoresDeInforme(con, Number(informeId));
     if (receptores.length === 0) return false;
-    const [entrega] = await informes.personas(session, [Number(entregaCod)]);
+    const [entrega] = await informes.personas(con, [Number(entregaCod)]);
     const recibe = [];
     for (const r of receptores) {
       if (!r.recibida) {
@@ -206,12 +255,13 @@ export default class TurnosInformeService {
       const firma = await leerArchivo(r.firma_imagen);
       recibe.push({ nombre: nombreDe(r), firma, nota: `Recibido el ${fechaLegible(r.recibida)}${firma ? "" : " · sin firma registrada"}` });
     }
-    const buffer = await construirInformeExcel({
+    const contenido = {
       ...datos,
       entrega: { nombre: entrega ? nombreDe(entrega) : "", firma: entrega ? await leerArchivo(entrega.firma_imagen) : null },
       recibe,
-    });
-    await guardarArchivo(fila.ruta, buffer);
+    };
+    await guardarArchivo(fila.ruta, await construirInformeExcel(contenido));
+    await guardarPdf(fila.ruta, await pdfDeRespaldo(contenido));
     return true;
   };
 

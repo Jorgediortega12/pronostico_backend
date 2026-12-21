@@ -2,7 +2,7 @@ import TurnosService from "./turnos.service.js";
 import TurnosRegistrosModel from "../models/turnos.registros.model.js";
 import TurnosConsultasModel from "../models/turnos.consultas.model.js";
 import { moduloPorClave } from "../utils/turnosModulos.js";
-import { modulosPermitidos, permiteAlcance, turnoVigente, inicioDelTurno } from "../utils/turnosPermisos.js";
+import { modulosPermitidos, permiteAlcance, areasDeZona, turnoVigente, inicioDelTurno } from "../utils/turnosPermisos.js";
 import { ORDENES, TOPE_RECORRIDO } from "../querys/turnos.consultas.query.js";
 
 const turnos = TurnosService.getInstance();
@@ -18,6 +18,29 @@ const moduloPedido = (clave) => {
   return m;
 };
 const texto = (v, max) => (v == null ? "" : String(v).trim().slice(0, max));
+
+/**
+ * Zona de la consulta: la pedida (debe estar en el alcance) o todo lo que la persona puede ver (undefined = sin filtro). La usan también los Gráficos.
+ * Con asignación parcial, pedir la zona entera devuelve solo sus secciones. `zonaPedida` es la zona elegida tal cual (las entregas filtran por ella).
+ */
+export const zonaDeConsulta = (alcance, consulta) => {
+  let zona;
+  let seccionId = null;
+  let zonaPedida;
+  if (consulta.zona_id !== undefined && consulta.zona_id !== "") {
+    const zonaId = Number(consulta.zona_id) === 0 ? null : Number(consulta.zona_id);
+    seccionId = consulta.seccion_id ? Number(consulta.seccion_id) : null;
+    if (zonaId !== null && !Number.isInteger(zonaId)) throw errorHttp(400, "La zona indicada no es válida.");
+    if (seccionId !== null && !Number.isInteger(seccionId)) throw errorHttp(400, "La sección indicada no es válida.");
+    if (!permiteAlcance(alcance, zonaId, seccionId)) throw errorHttp(403, "No puedes consultar registros de esa zona o sección.");
+    zonaPedida = zonaId;
+    const propia = seccionId === null ? alcance.zonas.find((z) => z.id === zonaId) : null;
+    zona = propia?.parcial ? areasDeZona(propia) : zonaId;
+  } else if (alcance.restringido) {
+    zona = alcance.zonas.flatMap(areasDeZona);
+  }
+  return { zona, seccionId, zonaPedida };
+};
 
 /**
  * Consultas: busca tareas en todos los módulos de registro a la vez, sin el límite de 24 h de los listados, y respeta las mismas reglas de
@@ -52,20 +75,7 @@ export default class TurnosConsultasService {
     for (const k of ["desde", "hasta"]) if (consulta[k] && !FECHA_DIA.test(String(consulta[k]))) throw errorHttp(400, "Las fechas deben tener el formato AAAA-MM-DD.");
     if (consulta.desde && consulta.hasta && consulta.desde > consulta.hasta) throw errorHttp(400, "La fecha inicial no puede ser posterior a la final.");
 
-    // Zona: la pedida (debe estar en el alcance), o todo lo que la persona puede ver.
-    let zona;
-    let seccionId = null;
-    const pidioZona = consulta.zona_id !== undefined && consulta.zona_id !== "";
-    if (pidioZona) {
-      const zonaId = Number(consulta.zona_id) === 0 ? null : Number(consulta.zona_id);
-      seccionId = consulta.seccion_id ? Number(consulta.seccion_id) : null;
-      if (zonaId !== null && !Number.isInteger(zonaId)) throw errorHttp(400, "La zona indicada no es válida.");
-      if (seccionId !== null && !Number.isInteger(seccionId)) throw errorHttp(400, "La sección indicada no es válida.");
-      if (!permiteAlcance(alcance, zonaId, seccionId)) throw errorHttp(403, "No puedes consultar registros de esa zona o sección.");
-      zona = zonaId;
-    } else if (alcance.restringido) {
-      zona = alcance.zonas.flatMap((z) => (z.secciones.length === 0 ? [{ zonaId: z.id, seccionId: null }] : z.secciones.map((s) => ({ zonaId: z.id, seccionId: s.id }))));
-    }
+    const { zona, seccionId } = zonaDeConsulta(alcance, consulta);
 
     const limite = entre(Number(consulta.limite), 1, 100, 25);
     const pagina = entre(Number(consulta.pagina), 1, 100000, 1);

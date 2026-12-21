@@ -24,6 +24,12 @@ export default class TurnosRegistrosModel {
     return rows[0] ?? null;
   };
 
+  /** Id del último registro que creó esa persona en esas zonas (o sin zona), o null. */
+  ultimoCreadoPor = async (session, modulo, usuarioCod, zonas) => {
+    const { rows } = await createConectionPG(session).query(q.ultimoCreadoPor(modulo), [usuarioCod, zonas]);
+    return rows[0]?.id ?? null;
+  };
+
   insertar = async (destino, modulo, columnas) => {
     const { sql, params } = q.insertar(modulo, columnas);
     const { rows } = await conexion(destino).query(sql, params);

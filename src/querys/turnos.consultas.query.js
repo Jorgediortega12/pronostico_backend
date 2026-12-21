@@ -20,12 +20,12 @@ const PERMISO_MIO = (m, yo) => `r.id IN (
                     WHERE em.usuario_cod = ${yo} AND e.estado = 1))))`;
 
 /** Una tarea restringida solo la ven quien la creó, quien la tiene a cargo y quienes tienen permiso; las abiertas, cualquiera con acceso a la zona. */
-const visible = (m, yo) => `(
+export const visible = (m, yo) => `(
         r.id NOT IN (SELECT ta.registro_id FROM "SphaerAI_turnos_tarea_acceso" ta WHERE ta.modulo = '${m.clave}')
         OR r.usuariocrear_id = ${yo} OR r.usuariorecibetur_id = ${yo} OR ${PERMISO_MIO(m, yo)})`;
 
 /** Sin «Ver tareas de otros turnos»: lo creado en el turno vigente de la persona, lo que creó o tiene a cargo y lo que le compartieron. */
-const delTurnoDe = (m, marcaTurno, yo) => `(${marcaTurno ? `r.turnocrear = ${marcaTurno} OR ` : ""}r.usuariocrear_id = ${yo} OR r.usuariorecibetur_id = ${yo} OR ${PERMISO_MIO(m, yo)})`;
+export const delTurnoDe = (m, marcaTurno, yo) => `(${marcaTurno ? `r.turnocrear = ${marcaTurno} OR ` : ""}r.usuariocrear_id = ${yo} OR r.usuariorecibetur_id = ${yo} OR ${PERMISO_MIO(m, yo)})`;
 
 /** Personas cuyo nombre o usuario contiene el texto (se resuelve una vez y se compara por código, sin unir la tabla de usuarios a cada tarea). */
 const PERSONAS = (patron) => `(SELECT uu.cod FROM usu_usuario uu WHERE ${NOMBRE_COMPLETO("uu")} ILIKE ${patron} OR uu.usuario ILIKE ${patron})`;

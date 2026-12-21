@@ -16,6 +16,9 @@ export const rutaInforme = ({ session, usuarioCod, fechaLocal }) => {
   return { nombre, relativa: path.posix.join(claveEmpresa(session), "informes", String(Number(usuarioCod)), m[1], m[2], nombre) };
 };
 
+/** El PDF de un informe se guarda junto a su Excel, con el mismo nombre: en la base solo está la ruta del .xlsx. */
+export const rutaPdf = (rutaXlsx) => String(rutaXlsx).replace(/\.xlsx$/i, ".pdf");
+
 /** Ruta absoluta de una ruta relativa guardada, siempre dentro de RAIZ (si no, lanza). */
 export const resolverSeguro = (relativa) => {
   const absoluta = path.resolve(RAIZ, String(relativa ?? ""));
@@ -27,6 +30,18 @@ export const guardarArchivo = async (relativa, buffer) => {
   const destino = resolverSeguro(relativa);
   await fs.mkdir(path.dirname(destino), { recursive: true });
   await fs.writeFile(destino, buffer);
+};
+
+export const borrarArchivo = async (relativa) => {
+  await fs.rm(resolverSeguro(relativa), { force: true });
+};
+
+export const existeArchivo = async (relativa) => {
+  try {
+    return (await fs.stat(resolverSeguro(relativa))).isFile();
+  } catch {
+    return false;
+  }
 };
 
 /** Contenido del archivo o null si no existe o no se puede leer. */

@@ -268,9 +268,19 @@ export const construirAlcance = ({ asignaciones, zonas }) => {
     if (!propias.length) continue;
     const todaLaZona = propias.some((a) => a.seccion_id == null);
     const ids = new Set(propias.filter((a) => a.seccion_id != null).map((a) => Number(a.seccion_id)));
-    resultado.push({ ...z, secciones: todaLaZona ? z.secciones : z.secciones.filter((s) => ids.has(s.id)) });
+    resultado.push({ ...z, parcial: !todaLaZona, secciones: todaLaZona ? z.secciones : z.secciones.filter((s) => ids.has(s.id)) });
   }
   return { restringido: true, zonas: resultado };
+};
+
+/**
+ * Áreas visibles de una zona del alcance, para filtrar tareas: la zona entera o, con asignación parcial, solo sus secciones (y lo que no tiene sección).
+ * Si sus secciones ya no están activas queda la sección 0, que no existe: solo ve lo que no tiene sección.
+ */
+export const areasDeZona = (zona) => {
+  if (!zona.parcial) return [{ zonaId: zona.id, seccionId: null }];
+  const ids = zona.secciones.map((s) => s.id);
+  return (ids.length ? ids : [0]).map((seccionId) => ({ zonaId: zona.id, seccionId }));
 };
 
 /** ¿Puede operar en esa zona/sección? null o 0 = "sin asignar", solo permitido a quien no tiene restricción. */

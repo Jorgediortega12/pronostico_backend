@@ -126,7 +126,7 @@ export default class TurnosEntregasService {
     let informePrevio = null;
     if (usuario.permisos.has("informe.generar")) {
       try {
-        informePrevio = await informe.generar(session, usuarioCod, { zona_id: zonaId, receptores: destinatarios, todas: alcanceTurno.todas, constancia: alcanceTurno.constancia, desde: alcanceTurno.desde }, ahora);
+        informePrevio = await informe.generar(session, usuarioCod, { zona_id: zonaId, receptores: destinatarios, todas: alcanceTurno.todas, constancia: alcanceTurno.constancia, desde: alcanceTurno.desde, conPdf: true }, ahora);
       } catch (err) {
         Logger.error(`[turnos.transferir] no se pudo generar el informe diario: ${err.message}`);
       }
@@ -165,7 +165,7 @@ export default class TurnosEntregasService {
     let informeGuardado = null;
     if (informePrevio) {
       try {
-        informeGuardado = await informe.guardar(session, usuarioCod, informePrevio.buffer, ahora, informePrevio.copia);
+        informeGuardado = await informe.guardar(session, usuarioCod, informePrevio.buffer, ahora, informePrevio.copia, informePrevio.pdf);
         // Cada entrega queda ligada a este informe: al confirmar quien recibe, el archivo se actualiza con su firma.
         await entregas.vincularInforme(session, informeGuardado.id, resultado.map((r) => r.id));
       } catch (err) {

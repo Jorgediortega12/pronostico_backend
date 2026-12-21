@@ -2,6 +2,10 @@
 -- No borra las tablas (para eso, ver el final) y no toca ningún otro dato de SphaerAI.
 \set ON_ERROR_STOP on
 BEGIN;
+-- Plantillas de diligenciamiento (16_plantillas.sql): la tabla puede no existir.
+DO $$ BEGIN
+  IF to_regclass('"SphaerAI_turnos_plantilla"') IS NOT NULL THEN DELETE FROM "SphaerAI_turnos_plantilla"; END IF;
+END $$;
 DELETE FROM "SphaerAI_turnos_consignaciones_ejecutadas";
 DELETE FROM "SphaerAI_turnos_consignaciones_ejecutar";
 DELETE FROM "SphaerAI_turnos_coordinacion_oms";
