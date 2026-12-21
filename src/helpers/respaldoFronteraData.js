@@ -79,3 +79,16 @@ export async function obtenerRespaldoGuardado(
     await client.end();
   }
 }
+
+// Días que el usuario decidió NO mostrar en la línea de Respaldo (con cuántos circuitos tenían al decidirlo).
+export async function crearTablaDiasOcultos(client) {
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS respaldo_dias_ocultos (
+      ucp VARCHAR NOT NULL,
+      fecha DATE NOT NULL,
+      circuitos INTEGER NOT NULL,
+      actualizado_en TIMESTAMP NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (ucp, fecha)
+    );
+  `);
+}

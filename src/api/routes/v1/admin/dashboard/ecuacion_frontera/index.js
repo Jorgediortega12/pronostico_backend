@@ -38,5 +38,19 @@ export default function () {
     controllers.calcularRespaldo,
   );
 
+  router.get("/mercados-respaldo", controllers.mercadosRespaldo);
+
+  router.get(
+    "/estado-respaldo",
+    validator(schema.estadoRespaldo, ValidationSource.QUERY),
+    controllers.estadoRespaldo,
+  );
+
+  router.post(
+    "/publicar-hasta",
+    validator(schema.publicarHasta),
+    controllers.publicarHasta,
+  );
+
   return router;
 }
