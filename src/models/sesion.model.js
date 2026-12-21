@@ -104,6 +104,19 @@ export default class SesionModel {
     }
   };
 
+  ultimasSesiones = async (client) => {
+    try {
+      await client.connect();
+      const result = await client.query(querys.ultimasSesiones);
+      return result.rows;
+    } catch (error) {
+      Logger.error(colors.red("Error SesionModel ultimasSesiones"));
+      throw error;
+    } finally {
+      await client.end();
+    }
+  };
+
   cargarVrPreviews = async (client) => {
     try {
       await client.connect();
