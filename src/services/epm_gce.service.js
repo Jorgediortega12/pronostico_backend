@@ -246,18 +246,23 @@ export const actualizarDesdeApi = async (session, opciones = {}) => {
 
     if (recalcular && guardado.diasFlujoGuardados > 0) {
       for (const mercado of await mercadosConEcuacion(client)) {
-        const r = await calcularYGuardar(mercado, session, guardado.fechaMinima, guardado.fechaMaxima, { ajusteError, ajusteDias });
-        resumen.respaldo.push({ mercado, diasGuardados: r.diasGuardados, factorCorreccion: r.factorCorreccion, ajusteError: r.ajusteError });
+        // Los días que llegan a medias no se publican solos: la pantalla avisa y el usuario decide.
+        const r = await calcularYGuardar(mercado, session, guardado.fechaMinima, guardado.fechaMaxima, { ajusteError, ajusteDias }, { omitirIncompletos: true });
+        resumen.respaldo.push({ mercado, diasGuardados: r.diasGuardados, factorCorreccion: r.factorCorreccion, ajusteError: r.ajusteError, diasOmitidos: r.diasOmitidos });
       }
     }
 
+    const incompletos = resumen.respaldo
+      .filter((r) => r.diasOmitidos?.some((d) => d.incompleto))
+      .map((r) => `${r.mercado}: ${r.diasOmitidos.filter((d) => d.incompleto).map((d) => d.fecha).join(", ")}`);
+    const avisoIncompletos = incompletos.length ? ` Días incompletos sin publicar (${incompletos.join("; ")}).` : "";
     const mensaje =
       filas.length === 0
         ? "La API no devolvió consumos para ese rango (puede que EPM aún no los tenga publicados)."
         : `Se guardaron ${resumen.diasGuardados} días-frontera de ${guardado.fechaMinima} a ${guardado.fechaMaxima}` +
           (resumen.respaldo.length
           ? `; respaldo recalculado para ${resumen.respaldo.map((r) => r.mercado).join(", ")}${ajusteError ? ` con ajuste por error (últimos ${ajusteDias} días del mismo tipo de día)` : ""}.`
-          : ".");
+          : ".") + avisoIncompletos;
     const resultado = { success: true, message: mensaje, ...resumen, duracionMs: Date.now() - inicio };
     await registrarEjecucion(session, resultado);
     return resultado;

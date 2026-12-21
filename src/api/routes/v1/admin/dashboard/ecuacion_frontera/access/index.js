@@ -106,3 +106,39 @@ export const calcularRespaldo = async (req, res) => {
     return InternalError(res);
   }
 };
+
+export const estadoRespaldo = async (req, res) => {
+  try {
+    const { session } = req.user;
+    const result = await ecuacionFronteraService.obtenerEstadoRespaldo(req.query.ucp, session);
+    if (!result.success) return responseError(200, result.message, 400, res);
+    return SuccessResponse(res, result, "Estado del respaldo.");
+  } catch (err) {
+    Logger.error(err);
+    return InternalError(res);
+  }
+};
+
+export const publicarHasta = async (req, res) => {
+  try {
+    const { session } = req.user;
+    const { ucp, fechaHasta, ajusteError, ajusteDias } = req.body;
+    const result = await ecuacionFronteraService.publicarRespaldoHasta(ucp, fechaHasta, session, { ajusteError, ajusteDias });
+    if (!result.success) return responseError(200, result.message, 400, res);
+    return SuccessResponse(res, result, "Línea de respaldo actualizada.");
+  } catch (err) {
+    Logger.error(err);
+    return InternalError(res);
+  }
+};
+
+export const mercadosRespaldo = async (req, res) => {
+  try {
+    const result = await ecuacionFronteraService.obtenerMercadosConEcuacion(req.user.session);
+    if (!result.success) return responseError(200, result.message, 400, res);
+    return SuccessResponse(res, result, "Mercados con ecuación de frontera.");
+  } catch (err) {
+    Logger.error(err);
+    return InternalError(res);
+  }
+};
