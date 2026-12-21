@@ -47,6 +47,17 @@ Prueba: `CATALOGO_XLSX=/ruta/Catalogo.xlsx node scripts/entrega_turnos/probar_ca
 solas las regiones cuyo nombre es el departamento de las subestaciones de cada sección (revisa el resultado: p. ej. una subestación de Sucre dentro de Córdoba Sur liga SUCRE a esa sección).
 Mientras ninguna región esté ligada se ofrecen todas; desde que alguna se liga, cada región solo se ofrece en las zonas de sus secciones.
 
+### Diligenciamiento rápido y plantillas (nuevo)
+
+En los módulos de registro, **«Usar como base»** (detalle y listado) y **«Copiar del último registro mío»** (formulario nuevo) llenan un registro nuevo con los campos de otro. No se copian fechas, estado,
+responsable, permisos ni nada del ciclo de vida. Las **plantillas** («Guardar como plantilla» / «Usar plantilla») son personales; quien tiene `tareas.compartir` (de fábrica, Responsable COR y Jefe de turno)
+puede hacerlas visibles para todos, y solo su dueño o el Responsable COR las modifican o eliminan. Todo exige `registros.crear` y el permiso del módulo, y no se puede reutilizar una tarea restringida que no se puede ver.
+Los valores se revisan contra la definición del módulo: lo desconocido se descarta y las opciones que ya no existen quedan vacías con un aviso. Crear, editar y eliminar plantillas queda en la auditoría. Si los datos vienen de una tarea restringida, al copiarlos o guardarlos como plantilla se avisa que lo nuevo nace abierto.
+
+`16_plantillas.sql` (después de `01_crear_tablas.sql`): tabla `"SphaerAI_turnos_plantilla"`. Idempotente y **opcional a mano**: el backend la crea la primera vez que se guarda una plantilla (si ya existe no ejecuta DDL).
+Si se corre a mano, hazlo con el usuario de la aplicación; con otro usuario, dale permisos: `GRANT SELECT, INSERT, UPDATE, DELETE ON "SphaerAI_turnos_plantilla" TO <usuario de la aplicación>;`
+Rutas: `GET /registros/:modulo/:id/base`, `GET /registros/:modulo/ultimo-mio`, `GET|POST /plantillas/:modulo`, `GET|PUT|DELETE /plantillas/:modulo/:id`. Reglas puras: `src/utils/turnosPlantillas.js`.
+
 ### Módulos de registro por rol (nuevo)
 
 En Configuración → Permisos por rol hay un grupo «Módulos de registro que ve cada rol» con un permiso `modulo.<clave>` por cada módulo (Eventos, Transferencia por zona…). De fábrica todos los roles ven todos

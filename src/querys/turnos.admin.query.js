@@ -75,6 +75,16 @@ export const parametrosDelTipo = `SELECT id, nombre, valor, estado FROM "SphaerA
 export const insertarParametro = `INSERT INTO "SphaerAI_turnos_parametro" (nombre, valor, tipo, estado) VALUES ($1, $2, $3, 1) RETURNING id`;
 export const actualizarParametro = `UPDATE "SphaerAI_turnos_parametro" SET nombre = $2, estado = $3 WHERE id = $1`;
 
+// ── STR y su detalle ─────────────────────────────────────────────────────────────────────────────────────────────────────
+export const strs = `SELECT id, nombre, zona_id, seccion_id, estado FROM "SphaerAI_turnos_str" ORDER BY nombre, id`;
+export const strDetalles = `SELECT id, str_id, porcentaje_carga, etapa_actuada, tiempo_disparo, estado FROM "SphaerAI_turnos_str_detalle" ORDER BY str_id, id`;
+export const strPorId = `SELECT id, nombre, zona_id, seccion_id, estado FROM "SphaerAI_turnos_str" WHERE id = $1`;
+export const insertarStr = `INSERT INTO "SphaerAI_turnos_str" (nombre, zona_id, seccion_id, estado) VALUES ($1, $2, $3, 1) RETURNING id`;
+export const actualizarStr = `UPDATE "SphaerAI_turnos_str" SET nombre = $2, zona_id = $3, seccion_id = $4, estado = $5 WHERE id = $1`;
+export const strDetallePorId = `SELECT id, str_id, porcentaje_carga, etapa_actuada, tiempo_disparo, estado FROM "SphaerAI_turnos_str_detalle" WHERE id = $1`;
+export const insertarStrDetalle = `INSERT INTO "SphaerAI_turnos_str_detalle" (str_id, porcentaje_carga, etapa_actuada, tiempo_disparo, estado) VALUES ($1, $2, $3, $4, 1) RETURNING id`;
+export const actualizarStrDetalle = `UPDATE "SphaerAI_turnos_str_detalle" SET porcentaje_carga = $2, etapa_actuada = $3, tiempo_disparo = $4, estado = $5 WHERE id = $1`;
+
 // ── Asignaciones de usuarios ─────────────────────────────────────────────────────────────────────────────────────────────
 export const usuarioConRol = `
   SELECT u.cod, u.usuario, u.estado, pr.rol_id FROM usu_usuario u

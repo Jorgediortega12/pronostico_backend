@@ -114,6 +114,26 @@ export const analizarTurnos = (turnos) => {
   return { errores, avisos };
 };
 
+/** Columnas de una fila de detalle de un STR. Son texto libre, como en el sistema original. */
+const CAMPOS_DETALLE_STR = [
+  ["porcentaje_carga", "El porcentaje de carga"],
+  ["etapa_actuada", "La etapa actuada"],
+  ["tiempo_disparo", "El tiempo de disparo"],
+];
+
+/** Fila de detalle de un STR: recorta los textos y deja en null los vacíos; al menos uno debe tener valor. Devuelve { valor } o { error }. */
+export const limpiarDetalleStr = (detalle, max = 50) => {
+  const valor = {};
+  for (const [campo, etiqueta] of CAMPOS_DETALLE_STR) {
+    const texto = String(detalle?.[campo] ?? "").replace(/\s+/g, " ").trim();
+    if (texto.length > max) return { error: `${etiqueta} admite máximo ${max} caracteres.` };
+    if (/[\u0000-\u001f]/.test(texto)) return { error: `${etiqueta} tiene caracteres no permitidos.` };
+    valor[campo] = texto || null;
+  }
+  if (!Object.values(valor).some(Boolean)) return { error: "Escribe al menos el porcentaje de carga, la etapa actuada o el tiempo de disparo." };
+  return { valor };
+};
+
 /** Las prioridades y sus tipos de alarma salen de parámetros con estos tipos: «Prioridad» y «Prioridad<n>». */
 export const TIPO_PRIORIDAD = "Prioridad";
 export const esTipoDeAlarma = (tipo) => /^Prioridad\d+$/.test(String(tipo ?? ""));

@@ -445,6 +445,10 @@ fs.writeFileSync(path.join(DIR, "05_deshacer.sql"), `-- 05_deshacer.sql: SOLO si
 -- No borra las tablas (para eso, ver el final) y no toca ningún otro dato de SphaerAI.
 \\set ON_ERROR_STOP on
 BEGIN;
+-- Plantillas de diligenciamiento (16_plantillas.sql): la tabla puede no existir.
+DO $$ BEGIN
+  IF to_regclass('"${P}plantilla"') IS NOT NULL THEN DELETE FROM ${T("plantilla")}; END IF;
+END $$;
 ${[...MODULOS.map((m) => m.nuevo)].reverse().map((n) => `DELETE FROM ${T(n)};`).join("\n")}
 DELETE FROM ${T("auditoria")};
 DELETE FROM ${T("entrega_detalle")};

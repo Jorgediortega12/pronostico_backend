@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clave, limpiarNombre, aMinutos, deMinutos, analizarTurnos, esTipoDeAlarma, tipoDeAlarmaDe, TURNOS_SUGERIDOS } from "./turnosAdmin.js";
+import { clave, limpiarNombre, aMinutos, deMinutos, analizarTurnos, esTipoDeAlarma, tipoDeAlarmaDe, limpiarDetalleStr, TURNOS_SUGERIDOS } from "./turnosAdmin.js";
 
 test("clave ignora mayúsculas, tildes y espacios de más", () => {
   assert.equal(clave("  Mañana  "), clave("MANANA"));
@@ -66,4 +66,18 @@ test("tipos de alarma: Prioridad<n>", () => {
   for (const x of ["Prioridad", "prioridad1", "Prioridad1a", "HORA INICIAL", "", null]) assert.equal(esTipoDeAlarma(x), false, String(x));
   assert.equal(tipoDeAlarmaDe(2), "Prioridad2");
   assert.equal(tipoDeAlarmaDe("3"), "Prioridad3");
+});
+
+test("limpiarDetalleStr recorta, deja los vacíos en null y exige al menos un valor", () => {
+  assert.deepEqual(limpiarDetalleStr({ porcentaje_carga: "  30 % ", etapa_actuada: "Etapa   1", tiempo_disparo: "" }), {
+    valor: { porcentaje_carga: "30 %", etapa_actuada: "Etapa 1", tiempo_disparo: null },
+  });
+  assert.deepEqual(limpiarDetalleStr({ tiempo_disparo: 0 }), { valor: { porcentaje_carga: null, etapa_actuada: null, tiempo_disparo: "0" } });
+  for (const x of [{}, null, { porcentaje_carga: "  ", etapa_actuada: null }]) assert.match(limpiarDetalleStr(x).error, /al menos/);
+});
+
+test("limpiarDetalleStr valida el largo y los caracteres de cada campo", () => {
+  assert.match(limpiarDetalleStr({ etapa_actuada: "x".repeat(51) }).error, /La etapa actuada admite máximo 50/);
+  assert.ok(limpiarDetalleStr({ etapa_actuada: "x".repeat(50) }).valor);
+  assert.match(limpiarDetalleStr({ porcentaje_carga: "1\u00002" }).error, /El porcentaje de carga tiene caracteres no permitidos/);
 });

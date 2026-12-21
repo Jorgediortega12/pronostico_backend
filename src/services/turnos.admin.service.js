@@ -10,7 +10,7 @@ import { invalidarAjustes } from "./turnos.permisosRol.js";
 import { MODULOS } from "../utils/turnosModulos.js";
 import { resolverPermisos } from "../utils/turnosPermisos.js";
 import { esRolDeSistema, siguienteIdRol, validarRol } from "../utils/turnosRoles.js";
-import { TIPO_PRIORIDAD, TURNOS_SUGERIDOS, analizarTurnos, aMinutos, clave, deMinutos, limpiarNombre, tipoDeAlarmaDe } from "../utils/turnosAdmin.js";
+import { TIPO_PRIORIDAD, TURNOS_SUGERIDOS, analizarTurnos, aMinutos, clave, deMinutos, limpiarDetalleStr, limpiarNombre, tipoDeAlarmaDe } from "../utils/turnosAdmin.js";
 
 const turnos = TurnosService.getInstance();
 const base = TurnosModel.getInstance();
@@ -24,7 +24,7 @@ const entero = (v) => (v === "" || v === null || v === undefined ? NaN : Number(
 /**
  * Administración COR: deja configurar Entrega de turnos desde cero (zonas, secciones, turnos, regiones, prioridades y tipos de alarma,
  * asignación de personas a zonas y roles de los perfiles). Solo el rol 1. Cada cambio queda en la auditoría y todas las operaciones devuelven
- * la configuración completa ya actualizada. Nada se borra de verdad si hay registros que lo usan: zonas y secciones se desactivan.
+ * la configuración completa ya actualizada. Nada se borra de verdad si hay registros que lo usan: zonas, secciones y STR se desactivan.
  */
 export default class TurnosAdminService {
   static instance;
@@ -186,6 +186,81 @@ export default class TurnosAdminService {
       }
       await this.#auditar(con, yo, "admin_region_eliminar", antes.id, { nombre: antes.nombre });
     });
+
+  // ── STR y su detalle ─────────────────────────────────────────────────────────────────────────────────────────────────
+  /** body: { nombre, zona_id, seccion_id? } (sin sección: el STR es de toda la zona). */
+  strCrear = (session, usuarioCod, body = {}) =>
+    this.#editar(session, usuarioCod, async (con, yo) => {
+      const nombre = this.#nombre(body.nombre, "El nombre del STR");
+      const lugar = await this.#ubicacionStr(con, body.zona_id, body.seccion_id);
+      await this.#strSinRepetir(con, nombre, lugar);
+      const { id } = await datos.una(con, q.insertarStr, [nombre, lugar.zona_id, lugar.seccion_id]);
+      await this.#auditar(con, yo, "admin_str_crear", id, { nombre, ...lugar });
+    });
+
+  /** La zona y la sección solo se validan si cambian: un STR de una zona ya inactiva (o sin zona) se puede renombrar o desactivar. */
+  strEditar = (session, usuarioCod, id, body = {}) =>
+    this.#editar(session, usuarioCod, async (con, yo) => {
+      const antes = await this.#existe(con, q.strPorId, id, "El STR no existe.");
+      const nombre = body.nombre === undefined ? antes.nombre : this.#nombre(body.nombre, "El nombre del STR");
+      const estado = this.#estado(body.estado, antes.estado);
+      const zonaId = body.zona_id === undefined ? antes.zona_id : entero(body.zona_id);
+      // Al cambiar de zona sin decir la sección, la anterior ya no aplica.
+      const seccionId = body.seccion_id !== undefined ? (body.seccion_id === null || body.seccion_id === "" ? null : entero(body.seccion_id)) : zonaId === antes.zona_id ? antes.seccion_id : null;
+      const cambiaLugar = zonaId !== antes.zona_id || seccionId !== antes.seccion_id;
+      const lugar = cambiaLugar ? await this.#ubicacionStr(con, zonaId, seccionId) : { zona_id: antes.zona_id, seccion_id: antes.seccion_id };
+      if (cambiaLugar || clave(nombre) !== clave(antes.nombre)) await this.#strSinRepetir(con, nombre, lugar, antes.id);
+      await datos.ejecutar(con, q.actualizarStr, [antes.id, nombre, lugar.zona_id, lugar.seccion_id, estado]);
+      await this.#auditar(con, yo, "admin_str_editar", antes.id, {
+        antes: { nombre: antes.nombre, zona_id: antes.zona_id, seccion_id: antes.seccion_id, estado: antes.estado },
+        despues: { nombre, ...lugar, estado },
+      });
+    });
+
+  /** body: { str_id, porcentaje_carga?, etapa_actuada?, tiempo_disparo? } (al menos uno de los tres). */
+  strDetalleCrear = (session, usuarioCod, body = {}) =>
+    this.#editar(session, usuarioCod, async (con, yo) => {
+      const str = await this.#existe(con, q.strPorId, body.str_id, "El STR no existe.");
+      if (str.estado !== 1) throw errorHttp(409, "El STR está inactivo: actívalo antes de agregarle filas.");
+      const fila = this.#detalleStr(body);
+      const { id } = await datos.una(con, q.insertarStrDetalle, [str.id, fila.porcentaje_carga, fila.etapa_actuada, fila.tiempo_disparo]);
+      await this.#auditar(con, yo, "admin_str_detalle_crear", id, { str_id: str.id, ...fila });
+    });
+
+  strDetalleEditar = (session, usuarioCod, id, body = {}) =>
+    this.#editar(session, usuarioCod, async (con, yo) => {
+      const antes = await this.#existe(con, q.strDetallePorId, id, "La fila del STR no existe.");
+      const previa = { porcentaje_carga: antes.porcentaje_carga, etapa_actuada: antes.etapa_actuada, tiempo_disparo: antes.tiempo_disparo };
+      const estado = this.#estado(body.estado, antes.estado);
+      // Activar o desactivar no revisa los textos: las filas del sistema original se conservan tal cual.
+      const cambiaTextos = Object.keys(previa).some((c) => body[c] !== undefined);
+      const fila = cambiaTextos ? this.#detalleStr({ ...previa, ...body }) : previa;
+      await datos.ejecutar(con, q.actualizarStrDetalle, [antes.id, fila.porcentaje_carga, fila.etapa_actuada, fila.tiempo_disparo, estado]);
+      await this.#auditar(con, yo, "admin_str_detalle_editar", antes.id, { str_id: antes.str_id, antes: { ...previa, estado: antes.estado }, despues: { ...fila, estado } });
+    });
+
+  /** Zona obligatoria y activa; la sección es opcional y debe ser de esa zona y estar activa. */
+  #ubicacionStr = async (con, zonaId, seccionId) => {
+    if (!Number.isInteger(entero(zonaId))) throw errorHttp(400, "Elige la zona del STR.");
+    const zona = await this.#existe(con, q.zonaPorId, zonaId, "La zona no existe.");
+    if (zona.estado !== 1) throw errorHttp(409, "La zona está inactiva: actívala o elige otra.");
+    if (seccionId === null || seccionId === undefined || seccionId === "") return { zona_id: zona.id, seccion_id: null };
+    const seccion = await this.#existe(con, q.seccionPorId, seccionId, "La sección no existe.");
+    if (seccion.zona_id !== zona.id || seccion.estado !== 1) throw errorHttp(400, "La sección está inactiva o no es de esa zona.");
+    return { zona_id: zona.id, seccion_id: seccion.id };
+  };
+
+  /** El nombre no se repite dentro de la misma zona y sección. */
+  #strSinRepetir = async (con, nombre, lugar, salvo = null) => {
+    const mismos = (await datos.filas(con, q.strs)).filter((s) => s.id !== salvo && s.zona_id === lugar.zona_id && s.seccion_id === lugar.seccion_id);
+    if (mismos.some((s) => clave(s.nombre) === clave(nombre))) throw errorHttp(409, "Ya existe un STR con ese nombre en esa zona y sección.");
+  };
+
+  #detalleStr = (body) => {
+    const r = limpiarDetalleStr(body);
+    if (r.error) throw errorHttp(400, r.error);
+    return r.valor;
+  };
 
   // ── Prioridades y tipos de alarma ────────────────────────────────────────────────────────────────────────────────────
   prioridadCrear = (session, usuarioCod, body = {}) =>
@@ -479,7 +554,7 @@ export default class TurnosAdminService {
       if (err?.code === "42P01") return [];
       throw err;
     });
-    const [zonas, secciones, listaTurnos, regiones, parametros, perfiles, pendientes, roles, conteoRoles] = await Promise.all([
+    const [zonas, secciones, listaTurnos, regiones, parametros, perfiles, pendientes, roles, conteoRoles, listaStr, detallesStr] = await Promise.all([
       datos.filas(session, q.zonas),
       datos.filas(session, q.secciones),
       datos.filas(session, q.turnos),
@@ -489,6 +564,8 @@ export default class TurnosAdminService {
       datos.filas(session, q.pendientesPorZona(Object.values(MODULOS))),
       cargarRoles(session),
       datos.filas(session, qRoles.conteoPorRol),
+      datos.filas(session, q.strs),
+      datos.filas(session, q.strDetalles),
     ]);
     const nombresRol = new Map(roles.map((r) => [r.id, r.nombre]));
 
@@ -533,6 +610,16 @@ export default class TurnosAdminService {
       errores_turnos: erroresTurnos,
       regiones: regiones.map((r) => ({ ...r, secciones: regionSecciones.filter((x) => x.region_id === r.id).map((x) => x.seccion_id) })),
       prioridades,
+      str: listaStr.map((s) => ({
+        id: s.id,
+        nombre: s.nombre,
+        zona_id: s.zona_id,
+        seccion_id: s.seccion_id,
+        estado: s.estado,
+        detalle: detallesStr
+          .filter((d) => d.str_id === s.id)
+          .map((d) => ({ id: d.id, porcentaje_carga: d.porcentaje_carga, etapa_actuada: d.etapa_actuada, tiempo_disparo: d.tiempo_disparo, estado: d.estado })),
+      })),
       perfiles: perfiles.map((p) => ({ codperfil: Number(p.codperfil), nombre: p.nombre, rol_id: p.rol_id, rol: p.rol_id ? nombresRol.get(Number(p.rol_id)) ?? `Rol ${p.rol_id}` : null, usuarios: p.usuarios, acceso_menu: p.acceso_menu })),
       roles: roles.map((r) => {
         const c = conteoRoles.find((x) => Number(x.rol_id) === r.id);
