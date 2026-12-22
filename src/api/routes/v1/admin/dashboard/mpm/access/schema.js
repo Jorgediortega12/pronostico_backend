@@ -24,6 +24,11 @@ export default {
     cut_day: Joi.number().integer().min(1).max(28).default(1),
   }),
 
+  // Query de GET /convergence (convergencia del pronóstico MPM por horizonte y corte)
+  convergence: Joi.object({
+    months: Joi.number().integer().min(1).max(6).default(3),
+  }),
+
   saveVersion: Joi.object({
     user_id: Joi.any().strip(),
     session_id: Joi.number().integer().required(),

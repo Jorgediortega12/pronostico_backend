@@ -22,6 +22,12 @@ export default function () {
     controllers.performance,
   );
 
+  router.get(
+    "/convergence",
+    validatorParamsQuery(schema.convergence),
+    controllers.convergence,
+  );
+
   router.post("/predict", validator(schema.predict), controllers.predict);
 
   router.post("/predict/excel", validator(schema.predict), controllers.predictExcel);
