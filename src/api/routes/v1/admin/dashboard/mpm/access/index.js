@@ -59,6 +59,23 @@ export const performance = async (req, res) => {
   }
 };
 
+export const convergence = async (req, res) => {
+  try {
+    const { session } = req.user;
+    // validatorParamsQuery no devuelve los defaults: se aplican aquí.
+    const months = req.query.months !== undefined ? Number(req.query.months) : 3;
+    const result = await service.convergence(session, months);
+    if (!result.success) {
+      Logger.error(`[convergence] ML error: ${result.message}`);
+      return responseError(200, result.message, result.statusCode || 422, res);
+    }
+    return SuccessResponse(res, result.data, "Convergencia MPM obtenida correctamente");
+  } catch (err) {
+    Logger.error(err);
+    return InternalError(res);
+  }
+};
+
 export const predict = async (req, res) => {
   try {
     const { session } = req.user;

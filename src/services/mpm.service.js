@@ -228,6 +228,16 @@ export default class MpmService {
     );
   };
 
+  convergence = async (session, months = 3) => {
+    const dbUrl = encodeURIComponent(this.#generateDbUrl(session));
+    return this.#callMlApi(
+      "GET",
+      `/v1/mpm/convergence/?months=${months}&database_url=${dbUrl}`,
+      null,
+      ML_PERFORMANCE_TIMEOUT,
+    );
+  };
+
   predict = async (session, body) => {
     return this.#callMlApi("POST", "/v1/mpm/predict/", {
       ...body,
