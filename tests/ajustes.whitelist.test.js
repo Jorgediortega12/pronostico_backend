@@ -147,3 +147,20 @@ test("aprendizaje-error: semanas por defecto 12 y límites 4 y 26 pasan", () =>
     assert.deepEqual(llamadas.map((l) => l.body.semanas), [12, 4, 26]);
     assert.equal(llamadas[1].body.ucp, "Antioquia"); // nombre canónico EPM
   }));
+
+test("especiales.fechas_fijas pasa la whitelist en preview y en PATCH del paso", () =>
+  con(async ({ url, llamadas }) => {
+    const params = { especiales: { aplicar: false, fechas_fijas: false } };
+    const r = await pedir(url, "POST", "/preview", { ...run, params });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.deepEqual(llamadas[0].body.params, params);
+    const p = await pedir(url, "PATCH", `/corridas/${UUID}/pasos/especiales`, {
+      estado: "aplicado",
+      version_esperada: 1,
+      params: { fechas_fijas: true },
+    });
+    assert.equal(p.status, 200, JSON.stringify(p.json));
+    assert.equal(llamadas.at(-1).body.params.fechas_fijas, true);
+  }));
+
+rechaza("/preview", "POST", { ...run, params: { especiales: { fechas_fijas: "si" } } }, "especiales.fechas_fijas no booleano");

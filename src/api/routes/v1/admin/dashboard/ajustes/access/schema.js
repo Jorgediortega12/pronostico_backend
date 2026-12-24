@@ -117,6 +117,7 @@ export const paramsPorPaso = {
   }),
   especiales: Joi.object({
     aplicar: Joi.boolean(),
+    fechas_fijas: Joi.boolean(),
     alpha: Joi.number().min(0).max(1),
     ancla: Joi.valid("actual", "analogos"),
     ...analogosComunes,
