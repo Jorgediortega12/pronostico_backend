@@ -107,6 +107,18 @@ export const calcularRespaldo = async (req, res) => {
   }
 };
 
+export const respaldoGuardado = async (req, res) => {
+  try {
+    const { ucp, fechaInicio, fechaFin } = req.query;
+    const result = await ecuacionFronteraService.listarRespaldoGuardado(ucp, fechaInicio, fechaFin, req.user.session);
+    if (!result.success) return responseError(200, result.message, 400, res);
+    return SuccessResponse(res, result, "Respaldo guardado.");
+  } catch (err) {
+    Logger.error(err);
+    return InternalError(res);
+  }
+};
+
 export const estadoRespaldo = async (req, res) => {
   try {
     const { session } = req.user;

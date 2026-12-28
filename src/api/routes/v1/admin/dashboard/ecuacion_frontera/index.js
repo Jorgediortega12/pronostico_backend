@@ -38,6 +38,12 @@ export default function () {
     controllers.calcularRespaldo,
   );
 
+  router.get(
+    "/respaldo-guardado",
+    validator(schema.respaldoGuardado, ValidationSource.QUERY),
+    controllers.respaldoGuardado,
+  );
+
   router.get("/mercados-respaldo", controllers.mercadosRespaldo);
 
   router.get(

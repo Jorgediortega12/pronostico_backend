@@ -15,7 +15,13 @@ import Logger from "../helpers/logger.js";
 import colors from "colors";
 import { createConectionPG } from "../helpers/connections.js";
 import PronosticosService from "./pronosticos.service.js";
-import { crearTablaDiasOcultos, crearTablaRespaldoFrontera, guardarRespaldoFrontera } from "../helpers/respaldoFronteraData.js";
+import {
+  crearTablaDiasOcultos,
+  crearTablaRespaldoFrontera,
+  filaRespaldoADia,
+  guardarRespaldoFrontera,
+  obtenerRespaldoGuardado,
+} from "../helpers/respaldoFronteraData.js";
 import { VENTANA_REFERENCIA_DIAS, clasificarDias, sigueOculto } from "../helpers/respaldoCompletitud.js";
 import { obtenerConfigInterna } from "./epm_gce_config.service.js";
 import {
@@ -939,6 +945,17 @@ export const publicarRespaldoHasta = async (ucpNombre, fechaHasta, session, ajus
     return { success: false, message: error.message };
   } finally {
     await client.end();
+  }
+};
+
+/** Respaldo ya publicado (respaldo_frontera, en MWh) de un rango: Pronósticos lo carga como histórico seleccionable. */
+export const listarRespaldoGuardado = async (ucpNombre, fechaInicio, fechaFin, session) => {
+  try {
+    const rows = await obtenerRespaldoGuardado(session, ucpNombre, fechaInicio, fechaFin);
+    return { success: true, dias: rows.map(filaRespaldoADia) };
+  } catch (error) {
+    Logger.error(colors.red("Error listarRespaldoGuardado"), error);
+    return { success: false, message: error.message };
   }
 };
 

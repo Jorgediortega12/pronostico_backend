@@ -32,6 +32,15 @@ export default {
     ajusteError: Joi.boolean().optional(),
     ajusteDias: Joi.number().integer().min(1).max(30).optional(),
   }),
+  respaldoGuardado: Joi.object().keys({
+    ucp: Joi.string().required(),
+    fechaInicio: Joi.string()
+      .pattern(/^\d{4}-\d{2}-\d{2}$/)
+      .required(),
+    fechaFin: Joi.string()
+      .pattern(/^\d{4}-\d{2}-\d{2}$/)
+      .required(),
+  }),
   calcularRespaldo: Joi.object().keys({
     ucp: Joi.string().required(),
     fechaInicio: Joi.string()

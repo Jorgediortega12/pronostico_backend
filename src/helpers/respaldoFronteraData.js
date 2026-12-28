@@ -80,6 +80,13 @@ export async function obtenerRespaldoGuardado(
   }
 }
 
+// Fila de respaldo_frontera → día con el mismo formato que los históricos de Pronóstico.
+export const filaRespaldoADia = (r) => ({
+  fecha: r.fecha.toISOString().slice(0, 10),
+  ...Object.fromEntries(cols.map((c) => [c, Number(r[c]) || 0])),
+  observacion: "Respaldo (ecuación de frontera)",
+});
+
 // Días que el usuario decidió NO mostrar en la línea de Respaldo (con cuántos circuitos tenían al decidirlo).
 export async function crearTablaDiasOcultos(client) {
   await client.query(`
