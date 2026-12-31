@@ -51,8 +51,8 @@ const aFormulario = (fila) => ({
 export const obtenerConfigParaFormulario = async (session) => {
   const client = createConectionPG(session);
   try {
+    await asegurarTabla(session); // antes de connect(): usa su propia conexión y no debe esperarla reteniendo otra
     await client.connect();
-    await asegurarTabla(session);
     return { success: true, data: aFormulario(await model.obtener(client)) };
   } catch (error) {
     Logger.error(colors.red("Error epm_gce_config obtenerConfigParaFormulario"), error);
@@ -95,8 +95,8 @@ export const obtenerConfigInterna = async (session) => {
 export const guardarConfig = async (payload, session) => {
   const client = createConectionPG(session);
   try {
+    await asegurarTabla(session); // antes de connect(): usa su propia conexión y no debe esperarla reteniendo otra
     await client.connect();
-    await asegurarTabla(session);
     const actual = await model.obtener(client);
     // Campo secreto vacío o con la máscara: se conserva el valor ya guardado
     const resolver = (nuevo, encActual) => (!nuevo || nuevo === MASCARA_SECRETO ? (encActual ?? null) : encriptar(nuevo));

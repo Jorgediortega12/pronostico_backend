@@ -1022,33 +1022,6 @@ export default class FactoresService {
     await curvas.completarSiHaceFalta(mc, fecha_inicial, fecha_final, session);
 
     try {
-      const client = createConectionPG(session);
-
-      // ── 1. Todos los datos estáticos de todas las barras en paralelo ──
-      const infoBarras = await Promise.all(
-        barras.map(async (barra) => {
-          const [codigosRpmRows, flujosRows] = await Promise.all([
-            model.consultarBarraNombre(barra, client),
-            model.consultarBarraFlujoNombreInicial(barra, flujo_tipo, client),
-          ]);
-
-          const codigosRpm = codigosRpmRows?.map((r) => r.codigo_rpm) ?? [];
-          const flujos = flujosRows?.map((r) => r.flujo) ?? [];
-
-          const factoresRows =
-            codigosRpm.length > 0
-              ? await model.consultarBarraFactorNombre(
-                  barra,
-                  flujo_tipo,
-                  codigosRpm, // <-- directo, sin envolver en objeto
-                  client,
-                )
-              : [];
-
-          return { barra, codigosRpm, flujos, factoresRows };
-        }),
-      );
-
       // ── Helper: ejecutar en lotes para no agotar el pool de conexiones ──
       const procesarEnLotes = async (items, tamanoLote, fn) => {
         const resultados = [];
@@ -1059,6 +1032,31 @@ export default class FactoresService {
         }
         return resultados;
       };
+
+      // ── 1. Datos estáticos de las barras, en lotes de 3 ──
+      // Cada consulta en paralelo lleva su propio client: el model hace connect/end, y compartir uno solo pierde
+      // conexiones del pool (cada connect simultáneo toma una y solo se libera la última).
+      const infoBarras = await procesarEnLotes(barras, 3, async (barra) => {
+        const [codigosRpmRows, flujosRows] = await Promise.all([
+          model.consultarBarraNombre(barra, createConectionPG(session)),
+          model.consultarBarraFlujoNombreInicial(barra, flujo_tipo, createConectionPG(session)),
+        ]);
+
+        const codigosRpm = codigosRpmRows?.map((r) => r.codigo_rpm) ?? [];
+        const flujos = flujosRows?.map((r) => r.flujo) ?? [];
+
+        const factoresRows =
+          codigosRpm.length > 0
+            ? await model.consultarBarraFactorNombre(
+                barra,
+                flujo_tipo,
+                codigosRpm, // <-- directo, sin envolver en objeto
+                createConectionPG(session),
+              )
+            : [];
+
+        return { barra, codigosRpm, flujos, factoresRows };
+      });
 
       const medidasPorBarra = await procesarEnLotes(
         infoBarras,
